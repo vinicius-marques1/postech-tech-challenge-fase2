@@ -1,12 +1,108 @@
 # Otimizador de Rotas Médicas
 
-Estrutura inicial do Projeto 2 da Fase 2: otimização de rotas para distribuição
-de medicamentos e insumos. O documento de referência está em `docs/`.
+Projeto 2 da Fase 2 (Tech Challenge — Pós Tech IA para Devs): otimização de
+rotas para distribuição de medicamentos e insumos. O documento de referência
+está em `docs/`.
 
-O projeto está sendo preparado para evoluir com otimização de rotas por
-algoritmos genéticos, restrições operacionais, visualização em mapa e geração de
-instruções e relatórios com LLM. Essas funcionalidades ainda não estão
-implementadas.
+## Etapa implementada: Algoritmo Genético (TSP)
+
+O núcleo de otimização de rotas via Algoritmo Genético foi implementado em
+`src/route_optimizer/`, tomando como base o repositório fornecido pela FIAP
+(`FIAP/genetic_algorithm_tsp`):
+
+- **Representação genética (`models.py`)**: rotas como permutações válidas de
+  coordenadas `(x, y)` ou de objetos `DeliveryPoint`, com suporte a ponto de
+  partida fixo (`fixed_start=True`, ex.: Hospital Universitário como depósito).
+- **Função fitness e distâncias (`fitness.py`)**: minimização da distância total
+  da rota fechada via `fitness = 1 / (distância + ε)`, com suporte a distância
+  Euclidiana e geodésica de Haversine (em km).
+- **Operadores genéticos (`operators.py`)**:
+  - **Seleção**: Torneio (`tournament`), Roleta proporcional ao fitness
+    (`roulette`) e Top-K (`top_k`).
+  - **Crossover**: *Order Crossover* (`ox`, aprimorado a partir do código-base
+    da FIAP) e *Partially Mapped Crossover* (`pmx`).
+  - **Mutação**: Inversão de segmento (`inversion`, atendendo ao aprimoramento
+    previsto no código-base da FIAP), Troca aleatória (`swap`) e Troca
+    adjacente (`adjacent_swap`).
+  - **Elitismo**: preservação configurável dos melhores indivíduos a cada
+    geração.
+- **Motor evolutivo e extensibilidade (`genetic_algorithm.py`)**: classe
+  `GeneticAlgorithmTSP` (e helper `optimize_route`) com cache de matriz de
+  distâncias, parada antecipada por estagnação, semente reprodutível, heurística
+  baseline `nearest_neighbor_route` e ganchos `fitness_fn`, `route_evaluator` e
+  `route_decoder` preparados para a incorporação futura de restrições
+  (prioridades, capacidade, autonomia e múltiplos veículos / VRP).
+- **Benchmarks (`benchmarks.py`)**: instâncias padrão da FIAP (5, 10, 12 e 15
+  cidades), benchmark `ATT48` com ótimo conhecido e amostra realista de entregas
+  médicas em São Paulo (`MEDICAL_ROUTES_SAMPLE`).
+- **Visualização interativa em Pygame (`visualizer.py`)**: baseada no modelo
+  visual da FIAP (`tsp.py`), com mapa de rotas, curva de convergência e métricas
+  em dois modos:
+  - **`live` (tempo real)**: mostra geração a geração a melhor rota (azul),
+    rotas candidatas sendo testadas (cinza) e o gráfico de convergência ao vivo.
+  - **`final` (resultado final)**: executa a otimização primeiro e abre a janela
+    já com a rota final otimizada e a curva completa de convergência.
+
+## Uso rápido e visualização no mapa (Pygame)
+
+A otimização e a visualização são configuradas diretamente pelo `GAConfig`,
+usando `visualization="none"` (padrão, apenas terminal), `"live"` (ao vivo) ou
+`"final"` (resultado final):
+
+```python
+from route_optimizer import GAConfig, MEDICAL_ROUTES_SAMPLE, optimize_route
+
+config = GAConfig(
+    population_size=100,
+    generations=200,
+    mutation_rate=0.25,
+    elitism_size=2,
+    selection_method="tournament",
+    crossover_method="ox",
+    mutation_method="inversion",
+    distance_metric="haversine",
+    fixed_start=True,
+    visualization="live",  # "none", "live" (ao vivo) ou "final" (resultado final)
+    visualization_fps=20,
+    seed=42,
+)
+
+resultado = optimize_route(MEDICAL_ROUTES_SAMPLE, config=config)
+print(f"Distância otimizada: {resultado.best_distance:.2f} km")
+print(f"Melhoria vs melhor inicial: {resultado.improvement_pct:.1f}%")
+```
+
+Para rodar direto sem escrever código, ajuste as constantes no topo de `main.py`
+e execute `.venv\Scripts\python.exe main.py`.
+
+Atalhos de teclado na janela Pygame:
+- `ESPAÇO`: pausar / continuar evolução (modo `live`)
+- `+` / `-` (ou `↑` / `↓`): aumentar / diminuir velocidade (FPS no modo `live`)
+- `R`: reiniciar evolução (modo `live`)
+- `N`: mostrar / ocultar a rota baseline Vizinho Mais Próximo
+- `Q` ou `ESC`: fechar a janela
+
+Opcionalmente, também é possível executar via linha de comando:
+
+```bash
+uv run python -m route_optimizer.visualizer --mode live --dataset medical
+uv run python -m route_optimizer.visualizer --mode final --dataset medical
+```
+
+## Pontos de extensão para a Parte 2 (Restrições e VRP)
+
+O núcleo foi preparado para receber prioridades, capacidade de carga, autonomia
+e múltiplos veículos sem reescrever os operadores genéticos nem o visualizador:
+
+- **`DeliveryPoint`**: como é `@dataclass(frozen=True)`, pode ser estendido por
+  herança para adicionar campos de domínio (ex.: prioridade e demanda).
+- **`calculate_multi_route_distance(routes, distance_fn)`**: soma a distância de
+  múltiplas sub-rotas.
+- **`route_evaluator(route) -> (custo_total, fitness)`**: substitui a avaliação
+  de circuito único e mantém `best_distance` e a curva de convergência alinhados
+  ao custo real (distância de vários veículos + penalidades).
+- **`route_decoder(route) -> list[list[Point]]`**: permite ao visualizador
+  Pygame desenhar automaticamente uma cor diferente para cada veículo no mapa.
 
 ## Ambiente de desenvolvimento
 
@@ -24,7 +120,7 @@ versionado. Use `uv run` para executar comandos nele:
 
 ```bash
 uv run python --version
-uv run python -m unittest discover -s tests
+uv run python -m unittest discover -s tests -v
 ```
 
 Quando o `pyproject.toml` mudar, atualize e versione também o lockfile:
@@ -35,6 +131,11 @@ uv lock
 
 ## Estrutura
 
-- `src/route_optimizer/`: pacote principal Python.
-- `tests/`: testes automatizados.
+- `main.py`: arquivo principal para execução direta (configure dataset, operadores e visualização `"live"`/`"final"`/`"none"` no topo do arquivo).
+- `src/route_optimizer/`: pacote principal Python (`models.py`, `fitness.py`,
+  `operators.py`, `genetic_algorithm.py`, `benchmarks.py`, `visualizer.py`).
+- `tests/`: testes automatizados (`test_fitness.py`, `test_operators.py`,
+  `test_genetic_algorithm.py`, `test_visualizer.py`, `test_package_import.py`).
+- `notebooks/01_algoritmo_genetico.ipynb`: notebook de demonstração e
+  experimentos comparativos.
 - `docs/`: documentos de referência e documentação do projeto.
