@@ -4,11 +4,12 @@ Projeto 2 da Fase 2 (Tech Challenge — Pós Tech IA para Devs): otimização de
 rotas para distribuição de medicamentos e insumos. O documento de referência
 está em `docs/`.
 
-## Etapa implementada: Algoritmo Genético (TSP)
+## Estado atual: etapa 1 concluída — Algoritmo Genético (TSP)
 
-O núcleo de otimização de rotas via Algoritmo Genético foi implementado em
-`src/route_optimizer/`, tomando como base o repositório fornecido pela FIAP
-(`FIAP/genetic_algorithm_tsp`):
+O núcleo atual em `src/route_optimizer/` resolve o problema TSP, tomando como
+base o repositório fornecido pela FIAP (`FIAP/genetic_algorithm_tsp`). A etapa 1
+está concluída. O projeto ainda não implementa as restrições logísticas de VRP,
+a API FastAPI, a integração com LLM nem a interface web.
 
 - **Representação genética (`models.py`)**: rotas como permutações válidas de
   coordenadas `(x, y)` ou de objetos `DeliveryPoint`, com suporte a ponto de
@@ -42,6 +43,29 @@ O núcleo de otimização de rotas via Algoritmo Genético foi implementado em
     rotas candidatas sendo testadas (cinza) e o gráfico de convergência ao vivo.
   - **`final` (resultado final)**: executa a otimização primeiro e abre a janela
     já com a rota final otimizada e a curva completa de convergência.
+
+## Próxima etapa: Pessoa 2 — Restrições Logísticas e API
+
+O próximo passo é evoluir o TSP atual para um problema de roteamento com
+múltiplos veículos (VRP) e expor a otimização por uma API FastAPI. O escopo
+previsto é:
+
+- Modelar entregas, depósito e veículos, incluindo prioridade, demanda,
+  capacidade de carga e autonomia.
+- Definir como as entregas são distribuídas entre veículos e como a função
+  fitness trata distância, prioridades e restrições, distinguindo soluções
+  viáveis de cenários sem solução viável.
+- Calcular distâncias geográficas com coordenadas reais e pré-calcular a matriz
+  usada durante a otimização.
+- Manter o núcleo executável sem interface gráfica e criar endpoints FastAPI
+  com schemas Pydantic e um contrato JSON estável para a Pessoa 3 (LLM) e a
+  Pessoa 4 (frontend).
+- Adicionar testes para as restrições e para os endpoints, além de documentar a
+  API.
+
+Como primeiro marco de integração, validar um cenário com mais de um veículo,
+garantindo que cada entrega seja atribuída uma única vez e que as distâncias e
+restrições reportadas correspondam às rotas retornadas.
 
 ## Uso rápido e visualização no mapa (Pygame)
 
@@ -89,10 +113,11 @@ uv run python -m route_optimizer.visualizer --mode live --dataset medical
 uv run python -m route_optimizer.visualizer --mode final --dataset medical
 ```
 
-## Pontos de extensão para a Parte 2 (Restrições e VRP)
+## Ganchos existentes para a evolução a VRP
 
-O núcleo foi preparado para receber prioridades, capacidade de carga, autonomia
-e múltiplos veículos sem reescrever os operadores genéticos nem o visualizador:
+O código oferece pontos de extensão que podem ser usados na etapa da Pessoa 2,
+mas eles **não implementam por si só** prioridades, capacidade, autonomia ou
+distribuição de entregas entre veículos:
 
 - **`DeliveryPoint`**: como é `@dataclass(frozen=True)`, pode ser estendido por
   herança para adicionar campos de domínio (ex.: prioridade e demanda).
