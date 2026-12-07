@@ -6,7 +6,9 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 
 ## Não lançado
 
-### Adicionado
+### 2026-12-07
+
+#### Adicionado
 
 - Solver VRP com frota multi-veículo, prioridade ponderada, limites de carga e
   autonomia, matriz Haversine com fator viário e resposta diagnóstica para
@@ -19,7 +21,17 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 - Coleção Postman importável em `docs/postman_collection.json`, incluindo casos
   factíveis, não factíveis, validação e cenário de limite 30x10.
 - Demonstração de VRP no notebook `notebooks/01_algoritmo_genetico.ipynb`.
+
+#### Documentação atualizada
+
+- README, cronograma e guia de arquitetura atualizados para descrever a API,
+  responsabilidades, contratos e comparativos offline.
+
+### 2026-12-05
+
+#### Adicionado
+
 - `docs/cronograma.md`: cronograma com etapas, prazos, responsabilidades e
   entregas do projeto.
 - `docs/guia_de_arquitetura.md`: guia da arquitetura proposta, incluindo
-  componentes, contratos de dados, diagrama atualizado e benchmark offline.
+  componentes, contratos de dados e práticas de engenharia.
