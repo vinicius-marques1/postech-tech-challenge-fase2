@@ -12,5 +12,17 @@ dependencies = [
     "pygame>=2.6.1",
 ]
 
+[project.optional-dependencies]
+api = [
+    "fastapi>=0.115",
+    "pydantic>=2.9",
+    "uvicorn>=0.30",
+]
+
 [tool.hatch.build.targets.wheel]
-packages = ["src/route_optimizer"]
+packages = ["src/route_optimizer", "src/medical_routes_api"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+]

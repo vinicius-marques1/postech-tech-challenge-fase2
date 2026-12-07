@@ -25,6 +25,7 @@ from route_optimizer.genetic_algorithm import (
     nearest_neighbor_route,
     optimize_route,
 )
+from route_optimizer.geo import build_haversine_matrix
 from route_optimizer.models import (
     Coordinate,
     DeliveryPoint,
@@ -55,6 +56,17 @@ from route_optimizer.visualizer import (
     visualize_live,
     visualize_route_evolution,
 )
+from route_optimizer.vrp import optimize_vrp
+from route_optimizer.vrp_models import (
+    Delivery,
+    DeliveryPriority,
+    Depot,
+    RouteStop,
+    RouteViolation,
+    Vehicle,
+    VehicleRoute,
+    VRPResult,
+)
 
 __all__ = [
     "ATT48_LOCATIONS",
@@ -65,13 +77,22 @@ __all__ = [
     "Coordinate",
     "DatasetBundle",
     "DeliveryPoint",
+    "Delivery",
+    "DeliveryPriority",
+    "Depot",
     "GAConfig",
     "GAResult",
     "GenerationSnapshot",
     "GeneticAlgorithmTSP",
     "RoutePoint",
     "RouteVisualizer",
+    "RouteStop",
+    "RouteViolation",
+    "Vehicle",
+    "VehicleRoute",
+    "VRPResult",
     "adjacent_swap_mutation",
+    "build_haversine_matrix",
     "calculate_distance",
     "calculate_euclidean_distance",
     "calculate_fitness",
@@ -88,6 +109,7 @@ __all__ = [
     "mutate",
     "nearest_neighbor_route",
     "optimize_route",
+    "optimize_vrp",
     "order_crossover",
     "pmx_crossover",
     "project_points_to_canvas",
