@@ -4,12 +4,12 @@ Projeto 2 da Fase 2 (Tech Challenge — Pós Tech IA para Devs): otimização de
 rotas para distribuição de medicamentos e insumos. O documento de referência
 está em `docs/`.
 
-## Estado atual: etapa 1 concluída — Algoritmo Genético (TSP)
+## Estado atual: TSP, VRP médico e API de otimização
 
 O núcleo atual em `src/route_optimizer/` resolve o problema TSP, tomando como
-base o repositório fornecido pela FIAP (`FIAP/genetic_algorithm_tsp`). A etapa 1
-está concluída. O projeto ainda não implementa as restrições logísticas de VRP,
-a API FastAPI, a integração com LLM nem a interface web.
+base o repositório fornecido pela FIAP (`FIAP/genetic_algorithm_tsp`). O projeto
+também inclui o VRP médico e sua API FastAPI. A integração com LLM e a interface
+web permanecem para etapas seguintes.
 
 - **Representação genética (`models.py`)**: rotas como permutações válidas de
   coordenadas `(x, y)` ou de objetos `DeliveryPoint`, com suporte a ponto de
@@ -27,12 +27,11 @@ a API FastAPI, a integração com LLM nem a interface web.
     adjacente (`adjacent_swap`).
   - **Elitismo**: preservação configurável dos melhores indivíduos a cada
     geração.
-- **Motor evolutivo e extensibilidade (`genetic_algorithm.py`)**: classe
+- **Motor evolutivo (`genetic_algorithm.py`)**: classe
   `GeneticAlgorithmTSP` (e helper `optimize_route`) com cache de matriz de
   distâncias, parada antecipada por estagnação, semente reprodutível, heurística
   baseline `nearest_neighbor_route` e ganchos `fitness_fn`, `route_evaluator` e
-  `route_decoder` preparados para a incorporação futura de restrições
-  (prioridades, capacidade, autonomia e múltiplos veículos / VRP).
+  `route_decoder`, reutilizados pelo otimizador VRP.
 - **Benchmarks (`benchmarks.py`)**: instâncias padrão da FIAP (5, 10, 12 e 15
   cidades), benchmark `ATT48` com ótimo conhecido e amostra realista de entregas
   médicas em São Paulo (`MEDICAL_ROUTES_SAMPLE`).
@@ -43,31 +42,97 @@ a API FastAPI, a integração com LLM nem a interface web.
     rotas candidatas sendo testadas (cinza) e o gráfico de convergência ao vivo.
   - **`final` (resultado final)**: executa a otimização primeiro e abre a janela
     já com a rota final otimizada e a curva completa de convergência.
+- **VRP (`vrp.py`, `vrp_models.py`, `geo.py`)**: atribui cada entrega uma vez a
+  rotas de múltiplos veículos, considerando prioridade, capacidade e autonomia.
+  Cada rota parte e retorna ao depósito; uma candidata com violações é marcada
+  como não executável.
+- **API FastAPI (`medical_routes_api`)**: `POST /api/v1/routes/optimize` aceita
+  cenários tipados e devolve rotas, métricas e violações. O processamento da
+  API é headless; o visualizador Pygame permanece um utilitário local.
 
-## Próxima etapa: Pessoa 2 — Restrições Logísticas e API
+As coordenadas em `MEDICAL_ROUTES_SAMPLE` são uma amostra de demonstração em
+São Paulo. O repositório não registra fonte de verificação da precisão dos
+endereços.
 
-O próximo passo é evoluir o TSP atual para um problema de roteamento com
-múltiplos veículos (VRP) e expor a otimização por uma API FastAPI. O escopo
-previsto é:
+## Distâncias e restrições do VRP
 
-- Modelar entregas, depósito e veículos, incluindo prioridade, demanda,
-  capacidade de carga e autonomia.
-- Definir como as entregas são distribuídas entre veículos e como a função
-  fitness trata distância, prioridades e restrições, distinguindo soluções
-  viáveis de cenários sem solução viável.
-- Calcular distâncias geográficas com coordenadas reais e pré-calcular a matriz
-  usada durante a otimização.
-- Manter o núcleo executável sem interface gráfica e criar endpoints FastAPI
-  com schemas Pydantic e um contrato JSON estável para a Pessoa 3 (LLM) e a
-  Pessoa 4 (frontend).
-- Adicionar testes para as restrições e para os endpoints, além de documentar a
-  API.
+- As distâncias usam Haversine em km, multiplicada por um fator viário
+  configurável (padrão `1.25`). É uma estimativa em linha reta corrigida, não
+  uma rota real pelas ruas.
+- A distância de retorno ao depósito é contabilizada na distância total e na
+  autonomia.
+- Entregas críticas têm peso maior no objetivo de urgência; isso favorece
+  atendimento mais cedo (peso 5 para crítica, 1 para regular), mas não garante
+  que toda entrega crítica preceda toda entrega regular.
+- Capacidade e autonomia são restrições rígidas para uma rota executável. Se a
+  busca não encontrar uma rota factível, a API retorna
+  `no_feasible_solution_found`, com uma candidata diagnóstica e suas violações.
+  Isso não é uma prova matemática de inviabilidade.
 
-Como primeiro marco de integração, validar um cenário com mais de um veículo,
-garantindo que cada entrega seja atribuída uma única vez e que as distâncias e
-restrições reportadas correspondam às rotas retornadas.
+## API FastAPI
 
-## Uso rápido e visualização no mapa (Pygame)
+Instale as dependências opcionais da API antes de iniciar o servidor:
+
+```bash
+uv sync --locked --extra api
+```
+
+Inicie o servidor local com:
+
+```bash
+uv run uvicorn medical_routes_api.main:app --reload
+```
+
+O Swagger UI fica em <http://127.0.0.1:8000/docs>. Exemplo de requisição:
+
+```json
+{
+  "deposito": {"id": "DEP-01", "nome": "Central", "lat": -23.5665, "lon": -46.7406},
+  "veiculos": [
+    {"id": "VEIC-01", "nome": "Furgão 01", "capacidade_max_kg": 150, "autonomia_max_km": 80}
+  ],
+  "entregas": [
+    {
+      "id": "ENT-01", "destino": "Hospital das Clínicas",
+      "lat": -23.5576, "lon": -46.6694, "demanda_kg": 45,
+      "prioridade": "critica", "descricao_carga": "Medicamentos críticos"
+    },
+    {
+      "id": "ENT-02", "destino": "UBS Butantã",
+      "lat": -23.5718, "lon": -46.7082, "demanda_kg": 30,
+      "prioridade": "regular"
+    }
+  ],
+  "fator_distancia_viaria": 1.25,
+  "parametros_ag": {
+    "tamanho_populacao": 100, "geracoes": 200,
+    "taxa_mutacao": 0.25, "taxa_crossover": 0.9,
+    "elitismo": 2, "seed": 42
+  }
+}
+```
+
+As prioridades aceitas são `critica` e `regular`. A resposta contém `status`,
+`executavel`, resumo, uma rota por veículo usado, paradas com distância por
+trecho, distância de retorno ao depósito, carga, autonomia, violações, histórico
+de distância e tempo de execução. Payload inválido retorna HTTP 422; uma busca
+sem candidata factível retorna HTTP 200 com status e violações explícitos.
+
+Para manter o tempo de resposta previsível no serviço síncrono, a API limita
+cada cenário a 30 entregas e 10 veículos, população máxima de 100 indivíduos,
+200 gerações e fator viário de até 3.0.
+
+### Testes no Postman
+
+Importe [`docs/postman_collection.json`](./docs/postman_collection.json) no
+Postman. Inicie a API conforme as instruções acima; se necessário, altere a
+variável `baseUrl` da coleção. As requisições incluem um cenário factível, o
+limite de 30 entregas e 10 veículos, um cenário não factível e uma entrada
+inválida. A requisição de limite gera os dados sintéticos automaticamente e
+usa parâmetros do AG reduzidos para manter a execução do teste manual rápida.
+Os scripts da coleção validam os status e campos relevantes das respostas.
+
+## Uso rápido e visualização Pygame
 
 A otimização e a visualização são configuradas diretamente pelo `GAConfig`,
 usando `visualization="none"` (padrão, apenas terminal), `"live"` (ao vivo) ou
@@ -96,8 +161,8 @@ print(f"Distância otimizada: {resultado.best_distance:.2f} km")
 print(f"Melhoria vs melhor inicial: {resultado.improvement_pct:.1f}%")
 ```
 
-Para rodar direto sem escrever código, ajuste as constantes no topo de `main.py`
-e execute `.venv\Scripts\python.exe main.py`.
+Para rodar o TSP direto sem escrever código, ajuste as constantes no topo de
+`main.py` e execute `uv run python main.py`.
 
 Atalhos de teclado na janela Pygame:
 - `ESPAÇO`: pausar / continuar evolução (modo `live`)
@@ -113,19 +178,14 @@ uv run python -m route_optimizer.visualizer --mode live --dataset medical
 uv run python -m route_optimizer.visualizer --mode final --dataset medical
 ```
 
-## Ganchos existentes para a evolução a VRP
+## Compatibilidade e extensão do TSP
 
-O código oferece pontos de extensão que podem ser usados na etapa da Pessoa 2,
-mas eles **não implementam por si só** prioridades, capacidade, autonomia ou
-distribuição de entregas entre veículos:
+O solver TSP continua disponível sem alterar seu contrato. O VRP reutiliza os
+ganchos de avaliação e decodificação de rotas:
 
-- **`DeliveryPoint`**: como é `@dataclass(frozen=True)`, pode ser estendido por
-  herança para adicionar campos de domínio (ex.: prioridade e demanda).
-- **`calculate_multi_route_distance(routes, distance_fn)`**: soma a distância de
-  múltiplas sub-rotas.
 - **`route_evaluator(route) -> (custo_total, fitness)`**: substitui a avaliação
   de circuito único e mantém `best_distance` e a curva de convergência alinhados
-  ao custo real (distância de vários veículos + penalidades).
+  ao custo real.
 - **`route_decoder(route) -> list[list[Point]]`**: permite ao visualizador
   Pygame desenhar automaticamente uma cor diferente para cada veículo no mapa.
 
@@ -134,10 +194,11 @@ distribuição de entregas entre veículos:
 Instale o `uv` seguindo as instruções oficiais para seu sistema operacional:
 <https://docs.astral.sh/uv/getting-started/installation/>.
 
-Na raiz do repositório, sincronize o ambiente e as dependências registradas:
+Na raiz do repositório, sincronize o ambiente de desenvolvimento, incluindo a
+API (extra `api`), e as dependências registradas:
 
 ```bash
-uv sync --locked
+uv sync --locked --extra api
 ```
 
 O `uv` cria o ambiente local em `.venv/`, que não deve ser compartilhado nem
@@ -148,6 +209,11 @@ uv run python --version
 uv run python -m unittest discover -s tests -v
 ```
 
+Para instalar somente as dependências de runtime do domínio (sem as
+dependências HTTP e de desenvolvimento), use `uv sync --locked --no-dev`.
+Em deploy do serviço HTTP, instale o extra da API sem as dependências de
+desenvolvimento com `uv sync --locked --no-dev --extra api`.
+
 Quando o `pyproject.toml` mudar, atualize e versione também o lockfile:
 
 ```bash
@@ -157,10 +223,13 @@ uv lock
 ## Estrutura
 
 - `main.py`: arquivo principal para execução direta (configure dataset, operadores e visualização `"live"`/`"final"`/`"none"` no topo do arquivo).
-- `src/route_optimizer/`: pacote principal Python (`models.py`, `fitness.py`,
-  `operators.py`, `genetic_algorithm.py`, `benchmarks.py`, `visualizer.py`).
+- `src/route_optimizer/`: pacote de domínio com TSP, VRP, cálculo geográfico,
+  benchmarks offline e visualizador local.
+- `src/medical_routes_api/`: aplicação FastAPI e schemas HTTP, dependente do
+  domínio `route_optimizer`.
 - `tests/`: testes automatizados (`test_fitness.py`, `test_operators.py`,
-  `test_genetic_algorithm.py`, `test_visualizer.py`, `test_package_import.py`).
+  `test_genetic_algorithm.py`, `test_visualizer.py`, `test_vrp.py`,
+  `test_api.py`, `test_package_import.py`).
 - `notebooks/01_algoritmo_genetico.ipynb`: notebook de demonstração e
   experimentos comparativos.
 - `docs/`: documentos de referência e documentação do projeto.

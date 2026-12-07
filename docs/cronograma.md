@@ -71,7 +71,7 @@ Prazo final da FIAP: **19/01/2027**.
 
 - Executar testes automatizados e validar o funcionamento geral do AG, restrições, API FastAPI, LLM e ReactJS.
 
-- Realizar comparativos de desempenho com outras abordagens de roteamento (ex.: heurística construtiva / vizinho mais próximo / busca local) usando os mesmos cenários.
+- Realizar comparativos de desempenho com outras abordagens de roteamento (ex.: heurística construtiva / vizinho mais próximo / busca local) usando os mesmos cenários, demonstrados em notebook. Não é necessário criar endpoint de benchmark na API.
 
 - Consolidar a documentação e o relatório técnico cobrindo todos os pontos exigidos para o Projeto 2.
 

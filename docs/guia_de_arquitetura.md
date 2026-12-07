@@ -10,7 +10,8 @@ O sistema resolve o problema de roteamento de veículos com restrições (VRP) a
 
 ### Decisões-Chave de Arquitetura
 
-- **Desacoplamento do Motor Evolutivo (`src/route_optimizer`):** A lógica do Algoritmo Genético (AG) implementada na Etapa 1 deve operar de forma pura (recebendo estruturas de dados Python/Pydantic e retornando objetos de resultado), sem depender da janela gráfica do `pygame` para executar. O visualizador `pygame` permanece como utilitário local de depuração/demonstração do AG, enquanto o FastAPI aciona diretamente o núcleo do otimizador.
+- **Separação entre domínio e transporte:** O pacote `src/route_optimizer` contém o AG, VRP e geografia sem depender de FastAPI. A aplicação HTTP e seus schemas Pydantic ficam em `src/medical_routes_api` e chamam o domínio; o visualizador `pygame` permanece como utilitário local.
+- **Dependências opcionais da API:** FastAPI, Pydantic e Uvicorn pertencem ao extra `api` do `pyproject.toml`. O domínio pode ser instalado sem essas dependências; para executar a aplicação HTTP, instalar com `uv sync --extra api`.
 - **Cálculo Geográfico Offline e Determinístico:** As coordenadas de entrada são latitudes e longitudes reais (`lat`, `lon`). As distâncias entre pontos são calculadas localmente em quilômetros via fórmula de _Haversine_ (com fator de correção viária configurável, ex.: `1.25x`), garantindo execução rápida das gerações do AG e reprodutibilidade nos testes automatizados e _benchmarks_.
 - **Contratos Tipados via Pydantic:** Toda comunicação entre o motor AG, o serviço de LLM e o frontend ReactJS passa por schemas Pydantic no FastAPI, evitando acoplamento implícito.
 - **Contexto Estruturado para LLM (Anti-Alucinação):** A LLM não calcula rotas nem inventa métricas. Ela recebe um JSON consolidado com os resultados matemáticos da otimização (rotas, distâncias, prioridades atendidas, carga e autonomia) para gerar instruções aos motoristas, relatórios de eficiência, sugestões operacionais e respostas em linguagem natural.
@@ -28,12 +29,12 @@ flowchart TB
 
     subgraph Backend["Backend Python (FastAPI)"]
         direction TB
-        APIGateway["Camada REST & Schemas (FastAPI + Pydantic)\n• POST /api/v1/routes/optimize\n• POST /api/v1/routes/benchmark\n• POST /api/v1/llm/driver-instructions\n• POST /api/v1/llm/efficiency-report\n• POST /api/v1/llm/ask"]
+        APIGateway["Aplicação HTTP (src/medical_routes_api)\nFastAPI + Pydantic\n• POST /api/v1/routes/optimize\n• POST /api/v1/llm/driver-instructions\n• POST /api/v1/llm/efficiency-report\n• POST /api/v1/llm/ask"]
 
         subgraph CoreDomain["Núcleo de Domínio & Otimização (src/route_optimizer)"]
             GeoEngine["Módulo Geográfico\n• Validação Lat/Lon\n• Matriz de Distâncias (Haversine km)"]
             GAEngine["Motor Algoritmo Genético (VRP)\n• Codificação Multi-Veículo\n• Seleção, Crossover & Mutação\n• Fitness + Penalização de Restrições\n  (Prioridade, Carga, Autonomia)"]
-            BenchEngine["Motor Comparativo (Benchmark)\n• Heurística Construtiva (Vizinho Mais Próximo)\n• Busca Local (2-opt)"]
+            BenchEngine["Motor de Benchmark Offline\n• Heurística Construtiva (Vizinho Mais Próximo)\n• Busca Local (2-opt)\n• Executado por scripts/notebooks"]
         end
 
         LLMOrchestrator["Orquestrador LLM (src/llm_service)\n• Prompt Templates Estruturados\n• Injeção de Contexto JSON da Rota\n• Tratamento de Erros & Fallback"]
@@ -50,7 +51,6 @@ flowchart TB
     Scripts --> BenchEngine
 
     APIGateway --> GAEngine
-    APIGateway --> BenchEngine
     APIGateway --> LLMOrchestrator
 
     GAEngine <--> GeoEngine
@@ -65,25 +65,38 @@ flowchart TB
 
 ### 3.1. Núcleo de Otimização (`src/route_optimizer`) — Pessoas 1 e 2
 
-Responsável por transformar o TSP simples em um solucionador VRP médico realista:
+Responsável por estender o TSP para VRP médico:
 
 1. **Entrada:** Lista de pontos de entrega (com `id`, `nome`, `lat`, `lon`, `demanda_kg`, `prioridade`), ponto de origem (depósito/hospital central) e lista de veículos disponíveis (com `id`, `capacidade_max_kg`, `autonomia_max_km`).
-2. **Matriz de Distâncias:** Pré-calculada uma única vez antes do loop evolutivo para que a avaliação de cada indivíduo seja instantânea ($O(n)$ por rota).
+2. **Matriz de Distâncias:** Pré-calculada uma única vez antes do loop evolutivo. Haversine multiplicada pelo fator viário configurado é uma estimativa, não uma distância real por ruas.
 3. **Modelagem das Restrições no AG:**
 
-- **Múltiplos veículos:** Divisão do cromossomo em sub-rotas por veículo (ex.: uso de delimitadores de veículo na permutação ou decodificação sequencial respeitando capacidade/autonomia).
-- **Prioridades de entrega:** Pedidos críticos (ex.: medicamentos termolábeis ou de emergência) recebem peso maior na função _fitness_ para serem visitados nos primeiros trechos das rotas, sofrendo penalização severa caso fiquem para o final ou não sejam atendidos.
+- **Múltiplos veículos:** O cromossomo mantém uma permutação de todas as entregas; um decodificador divide essa ordem em segmentos atribuídos à frota, evitando delimitadores incompatíveis com os operadores de permutação atuais.
+- **Prioridades de entrega:** Entregas críticas têm peso 5 e regulares peso 1 na distância acumulada até o atendimento. Isso favorece urgência sem impor precedência absoluta de toda entrega crítica sobre toda regular.
 
-- **Capacidade de carga e autonomia:** Rotas que excedem `capacidade_max_kg` ou `autonomia_max_km` recebem penalidades proporcionais ao excesso na função _fitness_ (ou passam por operador de reparo), guiando a população para soluções 100% factíveis.
+- **Capacidade de carga e autonomia:** São restrições para uma rota executável. Autonomia e distância incluem o retorno ao depósito. Se a busca não encontra rota factível, o resultado apresenta uma candidata diagnóstica e as violações, sem alegar prova matemática de inviabilidade.
 
-4. **Saída:** Objeto estruturado contendo as rotas ordenadas por veículo, distância por trecho e total, carga transportada, status de atendimento das prioridades, alertas de restrição e histórico do melhor _fitness_ por geração.
+4. **Saída:** Resultado estruturado com status de factibilidade, rotas por veículo, distância por trecho e retorno, carga transportada, violações, urgência ponderada e histórico de distância.
 
-### 3.2. Camada de API (`src/api`) — Pessoas 2 e 3
+### 3.2. Aplicação HTTP (`src/medical_routes_api`) — Pessoas 2 e 3
 
 Exposta via **FastAPI** com documentação automática em `/docs` (Swagger UI) e `/redoc`:
 
+Este pacote é a composição da aplicação e da camada de transporte; ele importa
+`route_optimizer` e, na etapa da Pessoa 3, integrará também o serviço LLM. O
+domínio não importa nem depende desta aplicação.
+
+Instalação local da aplicação: `uv sync --locked --extra api`. Em produção,
+`uv sync --locked --no-dev --extra api`.
+
 - `POST /api/v1/routes/optimize`: Recebe o cenário logístico e parâmetros opcionais do AG (`populacao`, `geracoes`, `taxa_mutacao`), executa o otimizador e devolve o plano de rotas completo.
-- `POST /api/v1/routes/benchmark`: Executa o mesmo cenário usando o AG e uma abordagem alternativa (ex.: Vizinho Mais Próximo + _2-opt_), retornando métricas comparativas (distância total, tempo de execução, cumprimento de restrições).
+
+Os comparativos de desempenho são executados offline por scripts/notebooks na
+etapa da Pessoa 5. A API não expõe endpoint de benchmark; o motor comparativo
+permanece separado do gateway HTTP.
+
+A API limita cada cenário a 30 entregas, 10 veículos, população de até 100
+indivíduos e 200 gerações para manter o custo de execução previsível.
 
 - `POST /api/v1/llm/driver-instructions`: Recebe o resultado de uma otimização e gera um roteiro passo a passo em linguagem clara para cada motorista.
 
@@ -157,8 +170,12 @@ Para evitar retrabalho entre **Pessoa 2 $\rightarrow$ Pessoa 3 $\rightarrow$ Pes
   "parametros_ag": {
     "tamanho_populacao": 100,
     "geracoes": 200,
-    "taxa_mutacao": 0.15
-  }
+    "taxa_mutacao": 0.15,
+    "taxa_crossover": 0.9,
+    "elitismo": 2,
+    "seed": 42
+  },
+  "fator_distancia_viaria": 1.25
 }
 ```
 
@@ -166,22 +183,27 @@ Para evitar retrabalho entre **Pessoa 2 $\rightarrow$ Pessoa 3 $\rightarrow$ Pes
 
 ```json
 {
+  "status": "feasible",
+  "executavel": true,
   "resumo": {
     "distancia_total_km": 42.8,
     "veiculos_utilizados": 2,
     "total_entregas": 2,
-    "entregas_criticas_priorizadas": true,
-    "restricoes_violadas": [],
-    "tempo_execucao_ms": 340
+    "entregas_atendidas": 2,
+    "entregas_criticas": 1,
+    "distancia_ponderada_prioridade_km": 57.4,
+    "restricoes_violadas": []
   },
   "rotas": [
     {
       "veiculo_id": "VEIC-01",
       "veiculo_nome": "Furgão Refrigerado 01",
       "distancia_km": 18.4,
+      "distancia_retorno_km": 9.2,
       "autonomia_max_km": 80.0,
       "carga_total_kg": 45.0,
-      "capacidade_max_km": 150.0,
+      "capacidade_max_kg": 150.0,
+      "violacoes": [],
       "paradas": [
         {
           "ordem": 1,
@@ -190,14 +212,22 @@ Para evitar retrabalho entre **Pessoa 2 $\rightarrow$ Pessoa 3 $\rightarrow$ Pes
           "lat": -23.55779,
           "lon": -46.66879,
           "prioridade": "critica",
-          "distancia_trecho_km": 9.2
+          "distancia_trecho_km": 9.2,
+          "distancia_acumulada_km": 9.2
         }
       ]
     }
   ],
-  "historico_fitness": [98.5, 74.2, 51.0, 42.8]
+  "historico_distancia_km": [52.1, 46.7, 42.8],
+  "geracoes_executadas": 200,
+  "tempo_execucao_ms": 340.0
 }
 ```
+
+Prioridades aceitas: `critica` e `regular`. Payload inválido retorna HTTP 422.
+Quando a busca não encontra candidata factível, a resposta HTTP 200 usa
+`status: "no_feasible_solution_found"` e `executavel: false`; as rotas retornadas
+são diagnósticas e não devem ser executadas.
 
 ---
 
@@ -206,24 +236,22 @@ Para evitar retrabalho entre **Pessoa 2 $\rightarrow$ Pessoa 3 $\rightarrow$ Pes
 ```text
 postech-tech-challenge-fase2/
 ├── src/
-│   ├── route_optimizer/          # Pessoa 1 & Pessoa 2: AG, VRP, restrições, geo e benchmark
+│   ├── route_optimizer/          # AG, VRP, restrições, geo e benchmark offline
 │   │   ├── __init__.py
 │   │   ├── genetic_algorithm.py  # Operadores genéticos e loop evolutivo
-│   │   ├── constraints.py        # Regras de prioridade, carga, autonomia e frota
+│   │   ├── vrp_models.py         # Modelos de domínio para entregas, frota e rotas
 │   │   ├── geo.py                # Haversine e matriz de distâncias
-│   │   ├── benchmark.py          # Heurística comparativa (ex.: Vizinho Mais Próximo + 2-opt)
-│   │   └── pygame_visualizer.py  # Visualizador local herdado do código base da FIAP
+│   │   ├── vrp.py                # Decodificação multi-veículo e fitness com restrições
+│   │   ├── benchmarks.py         # Instâncias e dados de benchmark offline
+│   │   └── visualizer.py         # Visualizador local herdado do código base da FIAP
+│   ├── medical_routes_api/       # Aplicação HTTP e schemas Pydantic
+│   │   ├── __init__.py
+│   │   ├── main.py               # App FastAPI e endpoints
+│   │   └── schemas.py            # Contratos HTTP de entrada/saída
 │   ├── llm_service/              # Pessoa 3: Prompts e integração com LLM
 │   │   ├── __init__.py
 │   │   ├── prompts.py
 │   │   └── client.py
-│   └── api/                      # Pessoa 2 & Pessoa 3: Aplicação FastAPI
-│       ├── __init__.py
-│       ├── main.py
-│       ├── schemas.py            # Contratos Pydantic (Request/Response)
-│       └── routers/
-│           ├── routes.py         # Endpoints /optimize e /benchmark
-│           └── llm.py            # Endpoints /driver-instructions, /efficiency-report e /ask
 ├── frontend/                     # Pessoa 4: Aplicação ReactJS + Leaflet
 │   ├── package.json
 │   └── src/

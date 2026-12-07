@@ -1,0 +1,228 @@
+{
+  "info": {
+    "_postman_id": "95bc9a67-44ac-4dcc-a467-1f7f84e59da4",
+    "name": "Otimizador de Rotas Médicas",
+    "description": "Requisições de exemplo para testar a API FastAPI. Importe a coleção, inicie o servidor e ajuste a variável baseUrl se necessário. A coleção inclui um cenário no limite de 30 entregas e 10 veículos.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Cenário factível (2 entregas, 2 veículos)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deposito\": {\n    \"id\": \"DEP-01\",\n    \"nome\": \"Central de Distribuição\",\n    \"lat\": -23.5665,\n    \"lon\": -46.7406\n  },\n  \"veiculos\": [\n    {\n      \"id\": \"VEIC-01\",\n      \"nome\": \"Furgão 01\",\n      \"capacidade_max_kg\": 50,\n      \"autonomia_max_km\": 80\n    },\n    {\n      \"id\": \"VEIC-02\",\n      \"nome\": \"Utilitário 02\",\n      \"capacidade_max_kg\": 50,\n      \"autonomia_max_km\": 80\n    }\n  ],\n  \"entregas\": [\n    {\n      \"id\": \"ENT-01\",\n      \"destino\": \"Hospital das Clínicas\",\n      \"lat\": -23.5576,\n      \"lon\": -46.6694,\n      \"demanda_kg\": 20,\n      \"prioridade\": \"critica\",\n      \"descricao_carga\": \"Medicamentos críticos\"\n    },\n    {\n      \"id\": \"ENT-02\",\n      \"destino\": \"UBS Butantã\",\n      \"lat\": -23.5718,\n      \"lon\": -46.7082,\n      \"demanda_kg\": 15,\n      \"prioridade\": \"regular\",\n      \"descricao_carga\": \"Insumos regulares\"\n    }\n  ],\n  \"fator_distancia_viaria\": 1.25,\n  \"parametros_ag\": {\n    \"tamanho_populacao\": 12,\n    \"geracoes\": 8,\n    \"taxa_mutacao\": 0.25,\n    \"taxa_crossover\": 0.9,\n    \"elitismo\": 2,\n    \"seed\": 42\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/routes/optimize",
+        "description": "Espera HTTP 200, status feasible e todas as entregas atribuídas."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Retorna HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Plano factível atende as duas entregas', function () {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.status).to.eql('feasible');",
+              "    pm.expect(body.executavel).to.eql(true);",
+              "    pm.expect(body.resumo.entregas_atendidas).to.eql(2);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Limite da API (30 entregas, 10 veículos)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const centerLat = -23.5665;",
+              "const centerLon = -46.7406;",
+              "const entregas = Array.from({ length: 30 }, function (_, index) {",
+              "    const angle = 2 * Math.PI * index / 30;",
+              "    const radius = 0.008 + 0.007 * (index % 5) / 4;",
+              "    return {",
+              "        id: 'ENT-' + String(index + 1).padStart(2, '0'),",
+              "        destino: 'Unidade de Saúde ' + String(index + 1).padStart(2, '0'),",
+              "        lat: centerLat + radius * Math.sin(angle),",
+              "        lon: centerLon + radius * Math.cos(angle),",
+              "        demanda_kg: 5,",
+              "        prioridade: index % 5 === 0 ? 'critica' : 'regular'",
+              "    };",
+              "});",
+              "const veiculos = Array.from({ length: 10 }, function (_, index) {",
+              "    return {",
+              "        id: 'VEIC-' + String(index + 1).padStart(2, '0'),",
+              "        nome: 'Veículo ' + String(index + 1).padStart(2, '0'),",
+              "        capacidade_max_kg: 20,",
+              "        autonomia_max_km: 40",
+              "    };",
+              "});",
+              "pm.request.body.update({",
+              "    mode: 'raw',",
+              "    raw: JSON.stringify({",
+              "        deposito: { id: 'DEP-01', nome: 'Central SP', lat: centerLat, lon: centerLon },",
+              "        veiculos: veiculos,",
+              "        entregas: entregas,",
+              "        fator_distancia_viaria: 1.25,",
+              "        parametros_ag: { tamanho_populacao: 12, geracoes: 8, taxa_mutacao: 0.25, taxa_crossover: 0.9, elitismo: 2, seed: 42 }",
+              "    }, null, 2)",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Retorna HTTP 200 e plano factível no limite', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.status).to.eql('feasible');",
+              "    pm.expect(body.executavel).to.eql(true);",
+              "    pm.expect(body.resumo.total_entregas).to.eql(30);",
+              "    pm.expect(body.resumo.entregas_atendidas).to.eql(30);",
+              "});",
+              "pm.test('Cada entrega aparece exatamente uma vez e não há violações', function () {",
+              "    const body = pm.response.json();",
+              "    const ids = body.rotas.reduce(function (all, route) {",
+              "        return all.concat(route.paradas.map(function (stop) { return stop.entrega_id; }));",
+              "    }, []);",
+              "    pm.expect(ids).to.have.length(30);",
+              "    pm.expect(new Set(ids).size).to.eql(30);",
+              "    pm.expect(body.resumo.restricoes_violadas).to.be.empty;",
+              "    pm.expect(body.rotas.length).to.be.at.most(10);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/routes/optimize",
+        "description": "Pre-request Script constrói um cenário determinístico de 30 entregas e 10 veículos. Usa população 12 e 8 gerações para manter o teste manual rápido."
+      }
+    },
+    {
+      "name": "03 - Cenário não factível (capacidade e autonomia)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deposito\": {\n    \"id\": \"DEP-01\",\n    \"nome\": \"Central\",\n    \"lat\": -23.5665,\n    \"lon\": -46.7406\n  },\n  \"veiculos\": [\n    {\n      \"id\": \"VEIC-01\",\n      \"nome\": \"Veículo insuficiente\",\n      \"capacidade_max_kg\": 5,\n      \"autonomia_max_km\": 1\n    }\n  ],\n  \"entregas\": [\n    {\n      \"id\": \"ENT-01\",\n      \"destino\": \"Hospital A\",\n      \"lat\": -23.5576,\n      \"lon\": -46.6694,\n      \"demanda_kg\": 20,\n      \"prioridade\": \"critica\"\n    },\n    {\n      \"id\": \"ENT-02\",\n      \"destino\": \"UBS B\",\n      \"lat\": -23.5718,\n      \"lon\": -46.7082,\n      \"demanda_kg\": 15,\n      \"prioridade\": \"regular\"\n    }\n  ],\n  \"parametros_ag\": {\n    \"tamanho_populacao\": 12,\n    \"geracoes\": 8,\n    \"elitismo\": 2,\n    \"seed\": 42\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/routes/optimize",
+        "description": "Espera HTTP 200 com status no_feasible_solution_found e violações explícitas."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Retorna diagnóstico de cenário não factível', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.status).to.eql('no_feasible_solution_found');",
+              "    pm.expect(body.executavel).to.eql(false);",
+              "    const codes = body.resumo.restricoes_violadas.map(function (item) { return item.code; });",
+              "    pm.expect(codes).to.include('capacity_exceeded');",
+              "    pm.expect(codes).to.include('autonomy_exceeded');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Entrada inválida (latitude fora do intervalo)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deposito\": {\n    \"id\": \"DEP-01\",\n    \"nome\": \"Central\",\n    \"lat\": 91,\n    \"lon\": -46.7406\n  },\n  \"veiculos\": [\n    {\n      \"id\": \"VEIC-01\",\n      \"nome\": \"Furgão 01\",\n      \"capacidade_max_kg\": 50,\n      \"autonomia_max_km\": 80\n    }\n  ],\n  \"entregas\": [],\n  \"parametros_ag\": {\n    \"tamanho_populacao\": 12,\n    \"geracoes\": 8,\n    \"elitismo\": 2,\n    \"seed\": 42\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/routes/optimize",
+        "description": "Espera HTTP 422 devido à latitude fora do intervalo geográfico."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Rejeita coordenada inválida com HTTP 422', function () {",
+              "    pm.response.to.have.status(422);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
