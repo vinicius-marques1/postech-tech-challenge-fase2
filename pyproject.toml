@@ -9,8 +9,21 @@ description = "Otimização de rotas para distribuição de medicamentos e insum
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "matplotlib>=3.11.2",
     "pygame>=2.6.1",
 ]
 
+[project.optional-dependencies]
+api = [
+    "fastapi>=0.115",
+    "pydantic>=2.9",
+    "uvicorn>=0.30",
+]
+
 [tool.hatch.build.targets.wheel]
-packages = ["src/route_optimizer"]
+packages = ["src/route_optimizer", "src/medical_routes_api"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+]
