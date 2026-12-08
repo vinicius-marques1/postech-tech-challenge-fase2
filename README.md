@@ -61,9 +61,13 @@ endereços.
   uma rota real pelas ruas.
 - A distância de retorno ao depósito é contabilizada na distância total e na
   autonomia.
-- Entregas críticas têm peso maior no objetivo de urgência; isso favorece
-  atendimento mais cedo (peso 5 para crítica, 1 para regular), mas não garante
-  que toda entrega crítica preceda toda entrega regular.
+- O objetivo inclui a distância acumulada até entregas críticas, com peso 5.
+  Entregas regulares não recebem custo de urgência; sua ordem é avaliada pela
+  distância total. A preferência por críticas é suave e não garante que toda
+  crítica preceda toda regular.
+- O solver não penaliza o uso de veículos adicionais com um custo arbitrário.
+  Para uma mesma ordem de entregas, se partições tiverem o mesmo custo de
+  distância e urgência crítica, prefere a que usa menos veículos.
 - Capacidade e autonomia são restrições rígidas para uma rota executável. Se a
   busca não encontrar uma rota factível, a API retorna
   `no_feasible_solution_found`, com uma candidata diagnóstica e suas violações.
@@ -124,9 +128,10 @@ O Swagger UI fica em <http://127.0.0.1:8000/docs>. Exemplo de requisição:
 
 As prioridades aceitas são `critica` e `regular`. A resposta contém `status`,
 `executavel`, resumo, uma rota por veículo usado, paradas com distância por
-trecho, distância de retorno ao depósito, carga, autonomia, violações, histórico
-de distância e tempo de execução. Payload inválido retorna HTTP 422; uma busca
-sem candidata factível retorna HTTP 200 com status e violações explícitos.
+trecho, distância de retorno ao depósito, carga, autonomia, violações, distância
+acumulada ponderada das entregas críticas, histórico de distância e tempo de
+execução. Payload inválido retorna HTTP 422; uma busca sem candidata factível
+retorna HTTP 200 com status e violações explícitos.
 
 Como o endpoint é síncrono, a API limita cada cenário a 30 entregas e 10
 veículos, população máxima de 100 indivíduos, 200 gerações e fator viário de

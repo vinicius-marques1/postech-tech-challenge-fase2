@@ -74,7 +74,7 @@ class VehicleRoutingTest(unittest.TestCase):
             sum(route.distance_km for route in result.routes),
         )
         expected_priority_distance = sum(
-            (5.0 if stop.delivery.priority == DeliveryPriority.CRITICAL else 1.0)
+            (5.0 if stop.delivery.priority == DeliveryPriority.CRITICAL else 0.0)
             * stop.cumulative_distance_km
             for route in result.routes
             for stop in route.stops
@@ -201,6 +201,94 @@ class VehicleRoutingTest(unittest.TestCase):
         self.assertTrue(result.feasible)
         self.assertEqual(len(result.routes), 1)
         self.assertEqual(len(result.routes[0].stops), 2)
+
+    def test_regular_arrival_cost_does_not_inflate_fleet(self):
+        depot = Depot("DEP", "Central", 0.0, 0.0)
+        delivery_count = 10
+        radius = 0.01
+        deliveries = [
+            Delivery(
+                f"D{index:02d}",
+                f"Clinic {index:02d}",
+                radius * math.sin(2 * math.pi * index / delivery_count),
+                radius * math.cos(2 * math.pi * index / delivery_count),
+                1.0,
+            )
+            for index in range(delivery_count)
+        ]
+        vehicles = [
+            Vehicle(f"V{index:02d}", f"Van {index:02d}", 20.0, 100.0)
+            for index in range(delivery_count)
+        ]
+
+        def fixed_circle_order(points, population_size, *, fixed_start, rng):
+            point_by_id = {point.id: point for point in points}
+            route = [
+                point_by_id["DEP"],
+                *(point_by_id[item.id] for item in deliveries),
+            ]
+            return [route.copy() for _ in range(population_size)]
+
+        with patch(
+            "route_optimizer.genetic_algorithm.generate_random_population",
+            side_effect=fixed_circle_order,
+        ):
+            result = optimize_vrp(
+                depot,
+                deliveries,
+                vehicles,
+                GAConfig(
+                    population_size=4,
+                    generations=1,
+                    elitism_size=1,
+                    crossover_rate=0.0,
+                    mutation_rate=0.0,
+                    seed=42,
+                ),
+                road_distance_factor=1.0,
+            )
+
+        self.assertTrue(result.feasible)
+        self.assertEqual(len(result.routes), 1)
+        self.assertEqual(result.weighted_priority_distance_km, 0.0)
+
+    def test_partition_prefers_fewer_vehicles_when_costs_tie(self):
+        depot = Depot("DEP", "Central", 0.0, 0.0)
+        deliveries = [
+            Delivery("A", "A", 0.0, -0.01, 1.0),
+            Delivery("B", "B", 0.0, 0.01, 1.0),
+        ]
+        vehicles = [
+            Vehicle("V1", "Van 1", 10.0, 100.0),
+            Vehicle("V2", "Van 2", 10.0, 100.0),
+        ]
+
+        def fixed_order(points, population_size, *, fixed_start, rng):
+            point_by_id = {point.id: point for point in points}
+            route = [point_by_id[item_id] for item_id in ("DEP", "A", "B")]
+            return [route.copy() for _ in range(population_size)]
+
+        with patch(
+            "route_optimizer.genetic_algorithm.generate_random_population",
+            side_effect=fixed_order,
+        ):
+            result = optimize_vrp(
+                depot,
+                deliveries,
+                vehicles,
+                GAConfig(
+                    population_size=2,
+                    generations=1,
+                    elitism_size=1,
+                    crossover_rate=0.0,
+                    mutation_rate=0.0,
+                    seed=42,
+                ),
+                road_distance_factor=1.0,
+            )
+
+        self.assertTrue(result.feasible)
+        self.assertEqual(len(result.routes), 1)
 
     def test_partition_cache_reuses_duplicate_delivery_orders(self):
         depot = Depot("DEP", "Central", 0.0, 0.0)

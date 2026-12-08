@@ -72,7 +72,7 @@ Responsável por estender o TSP para VRP médico:
 3. **Modelagem das Restrições no AG:**
 
 - **Múltiplos veículos:** O cromossomo mantém uma permutação de todas as entregas; um decodificador divide essa ordem em segmentos atribuídos à frota, evitando delimitadores incompatíveis com os operadores de permutação atuais.
-- **Prioridades de entrega:** Entregas críticas têm peso 5 e regulares peso 1 na distância acumulada até o atendimento. Isso favorece urgência sem impor precedência absoluta de toda entrega crítica sobre toda regular.
+- **Prioridades de entrega:** O objetivo soma a distância acumulada até entregas críticas com peso 5. Entregas regulares não recebem custo de urgência e são consideradas pelo custo de distância total. A preferência por críticas é suave, sem garantir precedência absoluta sobre todas as regulares.
 
 - **Capacidade de carga e autonomia:** São restrições para uma rota executável. Autonomia e distância incluem o retorno ao depósito. Se a busca não encontra rota factível, o resultado apresenta uma candidata diagnóstica e as violações, sem alegar prova matemática de inviabilidade.
 - **Demanda total:** Além de validar cada demanda individual, o núcleo soma os
@@ -84,12 +84,14 @@ Responsável por estender o TSP para VRP médico:
 Para cada ordem de entregas, o decodificador primeiro procura uma divisão
 factível entre os veículos. Havendo uma, escolhe a divisão que minimiza a soma
 da distância ponderada pela prioridade com a distância total, alinhando o
-objetivo da divisão ao fitness do AG. Uma candidata não factível nunca supera
-uma factível; se nenhuma divisão for factível, o solver retorna uma candidata
-diagnóstica. As métricas de trechos são calculadas uma vez por ordem e
-partições repetidas são reutilizadas por um cache LRU limitado por requisição.
+objetivo da divisão ao fitness do AG. Em empate nesse custo para uma mesma ordem,
+prefere a divisão que usa menos veículos, sem atribuir um custo operacional
+arbitrário à frota. Uma candidata não factível nunca supera uma factível; se
+nenhuma divisão for factível, o solver retorna uma candidata diagnóstica. As
+métricas de trechos são calculadas uma vez por ordem e partições repetidas são
+reutilizadas por um cache LRU limitado por requisição.
 
-4. **Saída:** Resultado estruturado com status de factibilidade, rotas por veículo, distância por trecho e retorno, carga transportada, violações, urgência ponderada e histórico de distância.
+4. **Saída:** Resultado estruturado com status de factibilidade, rotas por veículo, distância por trecho e retorno, carga transportada, violações, distância acumulada ponderada das entregas críticas e histórico de distância.
 
 ### 3.2. Aplicação HTTP (`src/medical_routes_api`) — Pessoas 2 e 3
 

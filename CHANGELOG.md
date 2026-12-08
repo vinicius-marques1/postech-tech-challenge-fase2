@@ -6,6 +6,17 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 
 ## Não lançado
 
+### 2026-12-08
+
+#### Corrigido
+
+- O objetivo do VRP deixou de penalizar a chegada de entregas regulares, que
+  podia incentivar o uso de veículos adicionais e aumentar a distância total
+  apenas para antecipá-las. Em empate de custo para uma mesma ordem, a partição
+  agora prefere usar menos veículos; entregas críticas mantêm o peso de urgência.
+- README e guia de arquitetura atualizados para descrever o objetivo e sua
+  preferência suave pelas entregas críticas.
+
 ### 2026-12-07
 
 #### Adicionado

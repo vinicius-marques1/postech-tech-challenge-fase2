@@ -27,7 +27,7 @@ from route_optimizer.vrp_models import (
 
 _PRIORITY_WEIGHTS = {
     DeliveryPriority.CRITICAL: 5.0,
-    DeliveryPriority.REGULAR: 1.0,
+    DeliveryPriority.REGULAR: 0.0,
 }
 
 
@@ -37,6 +37,7 @@ class _Partition:
     violation_score: float
     weighted_arrival_km: float
     distance_km: float
+    vehicles_used: int
 
 
 _PARTITION_CACHE_SIZE = 256
@@ -262,7 +263,7 @@ def _best_partition(
 
     def find_partition(*, allow_violations: bool) -> _Partition | None:
         states: dict[int, _Partition] = {
-            0: _Partition((), 0.0, 0.0, 0.0)
+            0: _Partition((), 0.0, 0.0, 0.0, 0)
         }
         for vehicle_index, vehicle in enumerate(vehicles):
             next_states: dict[int, _Partition] = {}
@@ -297,6 +298,7 @@ def _best_partition(
                             prior.weighted_arrival_km + segment_weighted_arrival
                         ),
                         distance_km=prior.distance_km + segment_distance,
+                        vehicles_used=prior.vehicles_used + int(start != end),
                     )
                     current = next_states.get(end)
                     candidate_key = _partition_key(
@@ -326,12 +328,13 @@ def _partition_key(
     partition: _Partition,
     *,
     violation_scale: float,
-) -> float:
-    return (
+) -> tuple[float, int]:
+    primary_objective = (
         partition.violation_score * violation_scale
         + partition.weighted_arrival_km
         + partition.distance_km
     )
+    return primary_objective, partition.vehicles_used
 
 
 def _segment_violation_score(
