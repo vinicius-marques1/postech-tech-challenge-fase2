@@ -68,6 +68,12 @@ endereços.
   busca não encontrar uma rota factível, a API retorna
   `no_feasible_solution_found`, com uma candidata diagnóstica e suas violações.
   Isso não é uma prova matemática de inviabilidade.
+- Para cada ordem de entregas, o decodificador procura primeiro uma partição
+  factível entre os veículos. Entre partições factíveis, minimiza a soma da
+  distância ponderada pela prioridade com a distância total; somente quando não
+  existe partição factível para aquela ordem escolhe a melhor candidata
+  diagnóstica. Partições repetidas são reutilizadas em cache limitado por
+  requisição.
 
 ## API FastAPI
 
@@ -118,9 +124,11 @@ trecho, distância de retorno ao depósito, carga, autonomia, violações, hist�
 de distância e tempo de execução. Payload inválido retorna HTTP 422; uma busca
 sem candidata factível retorna HTTP 200 com status e violações explícitos.
 
-Para manter o tempo de resposta previsível no serviço síncrono, a API limita
-cada cenário a 30 entregas e 10 veículos, população máxima de 100 indivíduos,
-200 gerações e fator viário de até 3.0.
+Como o endpoint é síncrono, a API limita cada cenário a 30 entregas e 10
+veículos, população máxima de 100 indivíduos, 200 gerações e fator viário de
+até 3.0. Esses limites restringem o trabalho por requisição, mas não garantem
+uma latência fixa; ajuste população e gerações conforme o orçamento de resposta
+do ambiente de execução.
 
 ### Testes no Postman
 

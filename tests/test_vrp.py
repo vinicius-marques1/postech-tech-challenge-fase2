@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from route_optimizer import (
     Delivery,
@@ -9,6 +10,7 @@ from route_optimizer import (
     build_haversine_matrix,
     optimize_vrp,
 )
+from route_optimizer.vrp import _best_partition
 
 
 class GeographicMatrixTest(unittest.TestCase):
@@ -106,6 +108,117 @@ class VehicleRoutingTest(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             optimize_vrp(self.depot, self.deliveries, [], self.config)
+
+    def test_infeasible_candidate_cannot_outrank_feasible_candidate(self):
+        depot = Depot("DEP", "Central", 0.0, 0.0)
+        deliveries = [
+            Delivery("A", "A", 0.0, 0.001, 2.00000001),
+            Delivery("B", "B", 0.0, 0.002, 3.99999999),
+            Delivery("C", "C", 0.0, 0.003, 4.0),
+        ]
+        feasible_order = ("A", "B", "C")
+        slightly_infeasible_order = ("A", "C", "B")
+
+        def controlled_population(points, population_size, *, fixed_start, rng):
+            point_by_id = {point.id: point for point in points}
+            return [
+                [point_by_id[item_id] for item_id in ("DEP", *order)]
+                for order in (feasible_order, slightly_infeasible_order)
+            ]
+
+        with patch(
+            "route_optimizer.genetic_algorithm.generate_random_population",
+            side_effect=controlled_population,
+        ):
+            result = optimize_vrp(
+                depot,
+                deliveries,
+                [
+                    Vehicle("V1", "Van 1", 6.0, 100.0),
+                    Vehicle("V2", "Van 2", 4.0, 100.0),
+                ],
+                GAConfig(
+                    population_size=2,
+                    generations=1,
+                    elitism_size=1,
+                    crossover_rate=0.0,
+                    mutation_rate=0.0,
+                    seed=42,
+                ),
+                road_distance_factor=1.0,
+            )
+
+        self.assertTrue(result.feasible)
+        self.assertEqual(
+            sorted(route.load_kg for route in result.routes),
+            [4.0, 6.0],
+        )
+
+    def test_partition_optimizes_weighted_arrival_plus_distance(self):
+        depot = Depot("DEP", "Central", 0.0, 0.0)
+        deliveries = [
+            Delivery("A", "A", 0.0, 0.009, 1.0),
+            Delivery("B", "B", 0.0, 0.0108, 1.0),
+        ]
+
+        result = optimize_vrp(
+            depot,
+            deliveries,
+            [
+                Vehicle("V1", "Van 1", 10.0, 10.0),
+                Vehicle("V2", "Van 2", 10.0, 10.0),
+            ],
+            GAConfig(
+                population_size=2,
+                generations=1,
+                elitism_size=1,
+                crossover_rate=0.0,
+                mutation_rate=0.0,
+                seed=42,
+            ),
+            road_distance_factor=1.0,
+        )
+
+        self.assertTrue(result.feasible)
+        self.assertEqual(len(result.routes), 1)
+        self.assertEqual(len(result.routes[0].stops), 2)
+
+    def test_partition_cache_reuses_duplicate_delivery_orders(self):
+        depot = Depot("DEP", "Central", 0.0, 0.0)
+        deliveries = [
+            Delivery("A", "A", 0.0, 0.01, 1.0),
+            Delivery("B", "B", 0.0, 0.02, 1.0),
+        ]
+
+        def duplicate_population(points, population_size, *, fixed_start, rng):
+            route = list(points)
+            return [route.copy() for _ in range(population_size)]
+
+        with (
+            patch(
+                "route_optimizer.genetic_algorithm.generate_random_population",
+                side_effect=duplicate_population,
+            ),
+            patch(
+                "route_optimizer.vrp._best_partition",
+                wraps=_best_partition,
+            ) as partitioner,
+        ):
+            optimize_vrp(
+                depot,
+                deliveries,
+                [Vehicle("V1", "Van", 10.0, 100.0)],
+                GAConfig(
+                    population_size=4,
+                    generations=3,
+                    elitism_size=1,
+                    crossover_rate=0.0,
+                    mutation_rate=0.0,
+                    seed=42,
+                ),
+            )
+
+        self.assertEqual(partitioner.call_count, 1)
 
 
 if __name__ == "__main__":

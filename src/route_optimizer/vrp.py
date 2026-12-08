@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from dataclasses import replace
+from functools import lru_cache
 from typing import Sequence
 
 from route_optimizer.fitness import EARTH_RADIUS_KM
@@ -29,20 +30,14 @@ _PRIORITY_WEIGHTS = {
 
 
 @dataclass(frozen=True)
-class _Segment:
-    distance_km: float
-    load_kg: float
-    weighted_arrival_km: float
-    violation_score: float
-    violations: tuple[RouteViolation, ...]
-
-
-@dataclass(frozen=True)
 class _Partition:
     segments: tuple[tuple[int, int, int], ...]
     violation_score: float
     weighted_arrival_km: float
     distance_km: float
+
+
+_PARTITION_CACHE_SIZE = 256
 
 
 def optimize_vrp(
@@ -97,29 +92,34 @@ def optimize_vrp(
         * (len(deliveries) + 1)
         * sum(_PRIORITY_WEIGHTS[item.priority] for item in deliveries)
     )
-    violation_scale = max_total_distance + max_weighted_arrival + 1.0
+    feasible_objective_bound = max_total_distance + max_weighted_arrival
+    violation_scale = feasible_objective_bound + 1.0
+    infeasibility_penalty = feasible_objective_bound + 1.0
 
-    def partition(route: Sequence[DeliveryPoint]) -> _Partition:
-        ordered_ids = [point.id for point in route if point.id != depot.id]
-        ordered_deliveries = [delivery_by_id[item_id] for item_id in ordered_ids]
+    @lru_cache(maxsize=_PARTITION_CACHE_SIZE)
+    def partition(ordered_ids: tuple[str, ...]) -> _Partition:
+        ordered_deliveries = tuple(delivery_by_id[item_id] for item_id in ordered_ids)
         return _best_partition(
             ordered_deliveries,
             vehicles,
             point_index,
             matrix,
+            violation_scale=violation_scale,
         )
 
     def evaluate(route: Sequence[DeliveryPoint]) -> tuple[float, float]:
-        chosen = partition(route)
-        objective = (
-            chosen.violation_score * violation_scale
-            + chosen.weighted_arrival_km
-            + chosen.distance_km
-        )
+        order = tuple(point.id for point in route if point.id != depot.id)
+        chosen = partition(order)
+        objective = chosen.weighted_arrival_km + chosen.distance_km
+        if chosen.violation_score > 0.0:
+            objective += (
+                infeasibility_penalty + chosen.violation_score * violation_scale
+            )
         return chosen.distance_km, 1.0 / (objective + 1e-9)
 
     def decode(route: Sequence[DeliveryPoint]) -> list[list[DeliveryPoint]]:
-        chosen = partition(route)
+        order = tuple(point.id for point in route if point.id != depot.id)
+        chosen = partition(order)
         ordered = [point for point in route if point.id != depot.id]
         return [
             [depot_point, *ordered[start:end]]
@@ -137,7 +137,10 @@ def optimize_vrp(
         closed_loop=True,
     )
     ga_result = solver.run()
-    final_partition = partition(ga_result.best_route)
+    final_order = tuple(
+        point.id for point in ga_result.best_route if point.id != depot.id
+    )
+    final_partition = partition(final_order)
     route_results: list[VehicleRoute] = []
     all_violations: list[RouteViolation] = []
     ordered_deliveries = [
@@ -221,82 +224,123 @@ def _best_partition(
     vehicles: Sequence[Vehicle],
     point_index: dict[str, int],
     matrix: list[list[float]],
+    *,
+    violation_scale: float,
 ) -> _Partition:
     vehicle_count = len(vehicles)
     delivery_count = len(deliveries)
-    segment_cache: dict[tuple[int, int, int], _Segment] = {}
+    segment_metrics: list[list[tuple[float, float, float] | None]] = [
+        [None] * (delivery_count + 1) for _ in range(delivery_count + 1)
+    ]
 
-    for vehicle_index, vehicle in enumerate(vehicles):
-        for start in range(delivery_count + 1):
-            load = 0.0
-            path_distance = 0.0
-            weighted_arrival = 0.0
-            previous_index = 0
-            for end in range(start + 1, delivery_count + 1):
-                delivery = deliveries[end - 1]
-                delivery_index = point_index[delivery.id]
-                leg = matrix[previous_index][delivery_index]
-                path_distance += leg
-                load += delivery.demand_kg
-                weighted_arrival += (
-                    _PRIORITY_WEIGHTS[delivery.priority] * path_distance
-                )
-                previous_index = delivery_index
-                distance = path_distance + matrix[delivery_index][0]
-                violations = _segment_violations(vehicle, load, distance)
-                violation_score = sum(
-                    violation.excess
-                    / (
-                        vehicle.capacity_max_kg
-                        if violation.unit == "kg"
-                        else vehicle.autonomy_max_km
+    for start in range(delivery_count):
+        load = 0.0
+        path_distance = 0.0
+        weighted_arrival = 0.0
+        previous_index = 0
+        for end in range(start + 1, delivery_count + 1):
+            delivery = deliveries[end - 1]
+            delivery_index = point_index[delivery.id]
+            path_distance += matrix[previous_index][delivery_index]
+            load += delivery.demand_kg
+            weighted_arrival += (
+                _PRIORITY_WEIGHTS[delivery.priority] * path_distance
+            )
+            previous_index = delivery_index
+            distance = path_distance + matrix[delivery_index][0]
+            segment_metrics[start][end] = (
+                distance,
+                load,
+                weighted_arrival,
+            )
+
+    def find_partition(*, allow_violations: bool) -> _Partition | None:
+        states: dict[int, _Partition] = {
+            0: _Partition((), 0.0, 0.0, 0.0)
+        }
+        for vehicle_index, vehicle in enumerate(vehicles):
+            next_states: dict[int, _Partition] = {}
+            for start, prior in states.items():
+                for end in range(start, delivery_count + 1):
+                    if start == end:
+                        segment_distance = segment_weighted_arrival = 0.0
+                        segment_violation = 0.0
+                    else:
+                        metrics = segment_metrics[start][end]
+                        assert metrics is not None
+                        segment_distance, load, segment_weighted_arrival = metrics
+                        segment_violation = _segment_violation_score(
+                            vehicle,
+                            load,
+                            segment_distance,
+                        )
+                        if segment_violation and not allow_violations:
+                            continue
+
+                    candidate = _Partition(
+                        segments=(
+                            prior.segments
+                            + (
+                                ((vehicle_index, start, end),)
+                                if start != end
+                                else ()
+                            )
+                        ),
+                        violation_score=prior.violation_score + segment_violation,
+                        weighted_arrival_km=(
+                            prior.weighted_arrival_km + segment_weighted_arrival
+                        ),
+                        distance_km=prior.distance_km + segment_distance,
                     )
-                    for violation in violations
-                )
-                segment_cache[(vehicle_index, start, end)] = _Segment(
-                    distance,
-                    load,
-                    weighted_arrival,
-                    violation_score,
-                    tuple(violations),
-                )
+                    current = next_states.get(end)
+                    candidate_key = _partition_key(
+                        candidate,
+                        violation_scale=violation_scale,
+                    )
+                    if current is None or candidate_key < _partition_key(
+                        current,
+                        violation_scale=violation_scale,
+                    ):
+                        next_states[end] = candidate
+            states = next_states
+            if not states:
+                return None
+        return states.get(delivery_count)
 
-    empty = _Partition((), 0.0, 0.0, 0.0)
-    states: list[dict[int, _Partition]] = [{0: empty}]
-    for vehicle_index in range(vehicle_count):
-        next_states: dict[int, _Partition] = {}
-        for start, prior in states[-1].items():
-            for end in range(start, delivery_count + 1):
-                segment = (
-                    segment_cache.get((vehicle_index, start, end))
-                    if start != end
-                    else None
-                )
-                candidate = _Partition(
-                    segments=(
-                        prior.segments
-                        + (((vehicle_index, start, end),) if start != end else ())
-                    ),
-                    violation_score=prior.violation_score
-                    + (segment.violation_score if segment else 0.0),
-                    weighted_arrival_km=prior.weighted_arrival_km
-                    + (segment.weighted_arrival_km if segment else 0.0),
-                    distance_km=prior.distance_km
-                    + (segment.distance_km if segment else 0.0),
-                )
-                current = next_states.get(end)
-                if current is None or _partition_key(candidate) < _partition_key(current):
-                    next_states[end] = candidate
-        states.append(next_states)
-    return states[-1][delivery_count]
+    feasible = find_partition(allow_violations=False)
+    if feasible is not None:
+        return feasible
+
+    diagnostic = find_partition(allow_violations=True)
+    assert diagnostic is not None
+    return diagnostic
 
 
-def _partition_key(partition: _Partition) -> tuple[float, float, float]:
+def _partition_key(
+    partition: _Partition,
+    *,
+    violation_scale: float,
+) -> float:
     return (
-        partition.violation_score,
-        partition.weighted_arrival_km,
-        partition.distance_km,
+        partition.violation_score * violation_scale
+        + partition.weighted_arrival_km
+        + partition.distance_km
     )
+
+
+def _segment_violation_score(
+    vehicle: Vehicle,
+    load_kg: float,
+    distance_km: float,
+) -> float:
+    capacity_excess = load_kg - vehicle.capacity_max_kg
+    autonomy_excess = distance_km - vehicle.autonomy_max_km
+    score = 0.0
+    if capacity_excess > 1e-9:
+        score += capacity_excess / vehicle.capacity_max_kg
+    if autonomy_excess > 1e-9:
+        score += autonomy_excess / vehicle.autonomy_max_km
+    return score
 
 
 def _segment_violations(

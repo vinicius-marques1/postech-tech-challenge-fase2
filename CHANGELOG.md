@@ -27,6 +27,14 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 - README, cronograma e guia de arquitetura atualizados para descrever a API,
   responsabilidades, contratos e comparativos offline.
 
+#### Corrigido
+
+- Solver agora prioriza partições factíveis, otimiza a mesma soma de custos
+  usada pelo fitness e reutiliza cálculos de partições; testes de regressão
+  cobrem factibilidade, objetivo composto e cache.
+- README e guia de arquitetura esclarecem o critério de partição e que os limites
+  da API síncrona controlam o tamanho da entrada, mas não garantem latência fixa.
+
 ### 2026-12-05
 
 #### Adicionado

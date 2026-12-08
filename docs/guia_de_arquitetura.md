@@ -76,6 +76,14 @@ Responsável por estender o TSP para VRP médico:
 
 - **Capacidade de carga e autonomia:** São restrições para uma rota executável. Autonomia e distância incluem o retorno ao depósito. Se a busca não encontra rota factível, o resultado apresenta uma candidata diagnóstica e as violações, sem alegar prova matemática de inviabilidade.
 
+Para cada ordem de entregas, o decodificador primeiro procura uma divisão
+factível entre os veículos. Havendo uma, escolhe a divisão que minimiza a soma
+da distância ponderada pela prioridade com a distância total, alinhando o
+objetivo da divisão ao fitness do AG. Uma candidata não factível nunca supera
+uma factível; se nenhuma divisão for factível, o solver retorna uma candidata
+diagnóstica. As métricas de trechos são calculadas uma vez por ordem e
+partições repetidas são reutilizadas por um cache LRU limitado por requisição.
+
 4. **Saída:** Resultado estruturado com status de factibilidade, rotas por veículo, distância por trecho e retorno, carga transportada, violações, urgência ponderada e histórico de distância.
 
 ### 3.2. Aplicação HTTP (`src/medical_routes_api`) — Pessoas 2 e 3
@@ -96,7 +104,10 @@ etapa da Pessoa 5. A API não expõe endpoint de benchmark; o motor comparativo
 permanece separado do gateway HTTP.
 
 A API limita cada cenário a 30 entregas, 10 veículos, população de até 100
-indivíduos e 200 gerações para manter o custo de execução previsível.
+indivíduos e 200 gerações. Esses limites controlam o tamanho máximo do trabalho,
+mas não asseguram latência fixa; por ser síncrono, o endpoint deve ser
+configurado com população e gerações compatíveis com o orçamento de resposta do
+ambiente.
 
 - `POST /api/v1/llm/driver-instructions`: Recebe o resultado de uma otimização e gera um roteiro passo a passo em linguagem clara para cada motorista.
 
