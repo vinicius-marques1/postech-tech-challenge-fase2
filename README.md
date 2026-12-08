@@ -188,10 +188,11 @@ O `.env` não é versionado. Variáveis disponíveis (todas lidas do ambiente ou
 | Variável | Padrão | Uso |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | — | Chave do Gemini (obrigatória para os endpoints de LLM). |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Modelo usado nas chamadas. |
-| `LLM_TIMEOUT_S` | `30` | Tempo limite de cada chamada ao provedor. |
+| `GEMINI_MODEL` | `gemini-3.5-flash` | Modelo usado nas chamadas (os modelos 3.6+ testados em 08/12/2026 levaram de 37 a 79 s por resposta ou retornaram 503 por alta demanda). |
+| `LLM_TIMEOUT_S` | `60` | Tempo limite de cada chamada ao provedor. |
 | `LLM_MAX_CONTEXT_CHARS` | `60000` | Tamanho máximo do JSON de contexto enviado. |
-| `LLM_MAX_OUTPUT_TOKENS` | `4096` | Limite de tokens da resposta. |
+| `LLM_MAX_OUTPUT_TOKENS` | `8192` | Limite de tokens da resposta (no Gemini inclui os tokens de raciocínio). |
+| `LLM_THINKING_LEVEL` | `low` | Raciocínio interno do Gemini; níveis altos deixam a resposta mais lenta e podem esgotar o limite de tokens. |
 | `LLM_TEMPERATURE` | `0.2` | Temperatura (baixa para respostas consistentes). |
 | `CORS_ALLOW_ORIGINS` | Vite local | Origens liberadas para o frontend. |
 
@@ -217,7 +218,7 @@ tempos de deslocamento. A resposta tem sempre o mesmo formato:
 {
   "conteudo": "## VEIC-01 — Furgão Refrigerado 01 ... (Markdown)",
   "provedor": "gemini",
-  "modelo": "gemini-3.8-flash",
+  "modelo": "gemini-3.5-flash",
   "validacao": {
     "ids_citados": ["ENT-01", "VEIC-01"],
     "ids_desconhecidos": [],
@@ -231,6 +232,83 @@ tempos de deslocamento. A resposta tem sempre o mesmo formato:
 Nos relatórios e sugestões, `metricas` traz o `consolidado` e as métricas de
 cada dia calculadas em Python, para o frontend exibir os números sem depender
 do texto da LLM.
+
+### Exemplos reais
+
+Saídas geradas em 08/12/2026 com `gemini-3.5-flash` pelo `scripts/demo_llm.py`,
+sobre `data/cenario_sp_hospitais.json` (10 entregas, 3 veículos, seed 42). O
+AG encontrou um plano factível de 114,58 km; o baseline do vizinho mais
+próximo, 137,91 km. Todas as respostas abaixo foram aceitas na primeira
+tentativa, sem IDs desconhecidos nem números sem correspondência. As respostas
+completas e o resultado da otimização usado como entrada estão em
+[`docs/exemplos_llm/`](./docs/exemplos_llm/).
+
+| Endpoint | Tempo de resposta |
+| --- | --- |
+| `driver-instructions` (todos os veículos) | 4,2 s |
+| `efficiency-report` diário | 16,7 s |
+| `efficiency-report` semanal (3 dias) | 7,6 s |
+| `improvement-suggestions` (3 dias) | 7,3 s |
+| `ask` | 2,5 s |
+
+Requisição para `POST /api/v1/llm/ask` (o `resultado` é o JSON completo
+devolvido pela otimização, abreviado aqui):
+
+```json
+{
+  "resultado": { "status": "feasible", "executavel": true, "deposito": { "...": "..." }, "rotas": [ "..." ] },
+  "pergunta": "Qual veículo leva os medicamentos críticos para a Zona Norte e em que ordem eles são entregues?"
+}
+```
+
+Resposta real:
+
+```json
+{
+  "conteudo": "O veículo que realiza a entrega de medicamentos críticos para a Zona Norte é o **VEIC-02** (Utilitário 02), que atende o **Hospital do Mandaqui** (entrega com prioridade **crítica**).\n\nA ordem de atendimento das paradas desse veículo é a seguinte:\n\n1. **Ordem 1:** ENT-09 (AMA Santana) - Prioridade regular (demanda: 30.0 kg)\n2. **Ordem 2:** **ENT-05 (Hospital do Mandaqui)** - Prioridade **crítica** (demanda: 25.0 kg de Vacinas refrigeradas)\n3. **Ordem 3:** ENT-04 (Hospital Santa Marcelina) - Prioridade regular (demanda: 80.0 kg)\n4. **Ordem 4:** ENT-07 (Hospital Municipal do Tatuapé) - Prioridade regular (demanda: 35.0 kg)",
+  "provedor": "gemini",
+  "modelo": "gemini-3.5-flash",
+  "validacao": {
+    "ids_citados": ["ENT-04", "ENT-05", "ENT-07", "ENT-09", "VEIC-02"],
+    "ids_desconhecidos": [],
+    "numeros_sem_correspondencia": [],
+    "tentativas": 1
+  },
+  "metricas": null
+}
+```
+
+Trecho real de `driver-instructions` (campo `conteudo` renderizado):
+
+```markdown
+## VEIC-01 — Furgão Refrigerado 01
+
+### Resumo do Veículo
+* **Número de paradas:** 3
+* **Carga total:** 105.0 kg
+* **Distância total:** 40.6 km (incluindo o retorno ao depósito)
+
+### Sequência de Paradas
+1. **[CRÍTICA]** **Entrega ID:** ENT-01
+   * **Destino:** Hospital das Clínicas
+   * **Carga:** Insulina e hemoderivados (45.0 kg)
+   * **Distância do trecho:** 4.7 km
+2. **[CRÍTICA]** **Entrega ID:** ENT-08
+   * **Destino:** Hospital Regional Sul
+   * **Carga:** Anticoagulantes (20.0 kg)
+   * **Distância do trecho:** 14.4 km
+3. **Entrega ID:** ENT-06
+   * **Destino:** UBS Butantã
+   * **Carga:** Luvas e máscaras (40.0 kg)
+   * **Distância do trecho:** 11.5 km
+
+* **Retorno ao Depósito (DEP-01):** 9.99 km
+```
+
+No relatório semanal, o campo `metricas.consolidado` trouxe, por exemplo,
+`distancia_total_km: 305.0`, `economia_vs_baseline_km: 44.44` e
+`economia_vs_baseline_pct: 12.7`; o texto da LLM repete exatamente esses
+valores.
 
 ### Prompt engineering e robustez
 
@@ -250,7 +328,7 @@ do texto da LLM.
 - **Limites e falhas**: contexto acima de `LLM_MAX_CONTEXT_CHARS` retorna 413;
   `veiculo_id` inexistente retorna 404; chave ausente, tempo limite, limite de
   taxa (429) ou erro 5xx do provedor retornam 503; requisição recusada ou
-  resposta vazia/inválida retornam 502. Todas com `detail` em português.
+  resposta vazia, truncada pelo limite de tokens ou bloqueada retornam 502. Todas com `detail` em português.
 - **Baseline**: o vizinho mais próximo (`route_optimizer.nearest_neighbor_route`)
   ordena as entregas a partir do depósito com a mesma distância Haversine x
   fator viário, e um preenchimento guloso distribui a ordem pela mesma frota
@@ -268,6 +346,7 @@ integração real (`tests/test_llm_integration.py`) roda automaticamente quando
 
 ```bash
 uv run python -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests -p "test_llm_integration.py" -v  # só a integração real
 ```
 
 Para demonstrar todos os endpoints (útil para o vídeo), suba a API e rode:
@@ -380,6 +459,8 @@ uv lock
 - `data/cenario_sp_hospitais.json`: cenário de demonstração (10 entregas, 3
   veículos) usado por `scripts/demo_llm.py`.
 - `scripts/demo_llm.py`: demonstração ponta a ponta dos endpoints de LLM.
+- `docs/exemplos_llm/`: saídas reais da demonstração e o resultado de
+  otimização usado como entrada (útil como fixture para o frontend).
 - `tests/`: testes automatizados (`test_fitness.py`, `test_operators.py`,
   `test_genetic_algorithm.py`, `test_visualizer.py`, `test_vrp.py`,
   `test_api.py`, `test_package_import.py`, `test_llm_service.py`,

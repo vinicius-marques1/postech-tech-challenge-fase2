@@ -153,7 +153,7 @@ Fluxo de cada chamada:
 4. O provedor gera o texto com temperatura baixa e tempo limite configurável.
 5. `validation.py` confere os IDs. Se houver ID inexistente, repete a chamada uma vez informando os IDs permitidos; persistindo o erro, a API responde 502.
 
-Mapeamento de erros na API: chave ausente, tempo limite, 429 e 5xx do provedor → 503; requisição recusada, resposta vazia ou IDs inválidos → 502; contexto acima de `LLM_MAX_CONTEXT_CHARS` → 413; `veiculo_id` inexistente → 404; corpo inválido → 422.
+Mapeamento de erros na API: chave ausente, tempo limite, 429 e 5xx do provedor → 503; requisição recusada, resposta vazia, truncada ou bloqueada, ou IDs inválidos → 502; contexto acima de `LLM_MAX_CONTEXT_CHARS` → 413; `veiculo_id` inexistente → 404; corpo inválido → 422.
 
 Baseline de comparação: `route_optimizer.nearest_neighbor_route` ordena as entregas a partir do depósito com a mesma distância Haversine × fator viário; um preenchimento guloso distribui essa ordem pela mesma frota usada pelo AG, respeitando carga e autonomia. A economia só é reportada quando o plano do AG é executável e o baseline atende todas as entregas. Veículos não usados pelo AG não constam na resposta e, por isso, não entram no baseline.
 

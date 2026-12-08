@@ -195,6 +195,11 @@ class _FakeModels:
         self.kwargs = kwargs
         if isinstance(self.outcome, Exception):
             raise self.outcome
+        if isinstance(self.outcome, tuple):
+            text, reason = self.outcome
+            return SimpleNamespace(
+                text=text, candidates=[SimpleNamespace(finish_reason=reason)]
+            )
         return SimpleNamespace(text=self.outcome)
 
 
@@ -215,6 +220,16 @@ class GeminiProviderTest(unittest.TestCase):
         self.assertEqual(provider.generate(system="sys", prompt="user"), "resposta")
         self.assertEqual(models.kwargs["model"], "gemini-test")
         self.assertEqual(models.kwargs["config"].system_instruction, "sys")
+        self.assertEqual(models.kwargs["config"].thinking_config.thinking_level, "LOW")
+
+    def test_rejects_truncated_or_blocked_answers(self):
+        for reason, message in (("MAX_TOKENS", "truncada"), ("SAFETY", "SAFETY")):
+            with self.subTest(reason=reason):
+                provider, _ = self._provider(("texto pela metade", reason))
+                with self.assertRaisesRegex(LLMProviderError, message):
+                    provider.generate(system="s", prompt="p")
+        provider, _ = self._provider(("completo", "STOP"))
+        self.assertEqual(provider.generate(system="s", prompt="p"), "completo")
 
     def test_maps_provider_failures(self):
         payload = lambda code: {"error": {"code": code, "message": "x", "status": "E"}}

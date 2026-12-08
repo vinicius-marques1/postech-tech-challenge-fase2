@@ -17,8 +17,8 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
   (diário e semanal), `/improvement-suggestions` e `/ask`, com erros 502/503
   para falhas do provedor e 413 para contexto acima do limite.
 - `GET /health` e CORS configurável por `CORS_ALLOW_ORIGINS`.
-- `.env.example`, cenário `data/cenario_sp_hospitais.json` e script
-  `scripts/demo_llm.py`.
+- `.env.example`, cenário `data/cenario_sp_hospitais.json`, script
+  `scripts/demo_llm.py` e saídas reais em `docs/exemplos_llm/`.
 - Testes com provedor fake e teste de integração real, executado só com
   `GEMINI_API_KEY`.
 

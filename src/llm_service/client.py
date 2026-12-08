@@ -70,10 +70,16 @@ class GeminiProvider:
     def generate(self, *, system: str, prompt: str) -> str:
         from google.genai import errors, types
 
+        thinking = (
+            types.ThinkingConfig(thinking_level=self._settings.thinking_level.upper())
+            if self._settings.thinking_level
+            else None
+        )
         config = types.GenerateContentConfig(
             system_instruction=system,
             temperature=self._settings.temperature,
             max_output_tokens=self._settings.max_output_tokens,
+            thinking_config=thinking,
         )
         try:
             response = self._get_client().models.generate_content(
@@ -98,10 +104,29 @@ class GeminiProvider:
                 f"Falha de comunicação com o provedor Gemini: {type(exc).__name__}."
             ) from exc
 
+        finish = _finish_reason(response)
+        if finish == "MAX_TOKENS":
+            raise LLMProviderError(
+                "A resposta do Gemini foi truncada pelo limite de tokens "
+                f"({self._settings.max_output_tokens}). Aumente LLM_MAX_OUTPUT_TOKENS "
+                "ou reduza LLM_THINKING_LEVEL."
+            )
+        if finish not in (None, "STOP", "FINISH_REASON_UNSPECIFIED"):
+            raise LLMProviderError(f"O Gemini interrompeu a resposta (motivo: {finish}).")
         text = (getattr(response, "text", None) or "").strip()
         if not text:
             raise LLMProviderError("O provedor Gemini retornou uma resposta vazia.")
         return text
+
+
+def _finish_reason(response: object) -> str | None:
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        return None
+    reason = getattr(candidates[0], "finish_reason", None)
+    if reason is None:
+        return None
+    return str(getattr(reason, "value", reason)).upper()
 
 
 def build_provider(settings: LLMSettings) -> LLMProvider:

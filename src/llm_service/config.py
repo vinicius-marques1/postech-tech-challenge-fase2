@@ -7,10 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_PROVIDER = "gemini"
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-DEFAULT_TIMEOUT_S = 30.0
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_MAX_CONTEXT_CHARS = 60_000
-DEFAULT_MAX_OUTPUT_TOKENS = 4096
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+# Gemini counts "thinking" tokens in max_output_tokens; "low" keeps answers
+# complete and fast. Use an empty value to keep the model default.
+DEFAULT_THINKING_LEVEL = "low"
 DEFAULT_TEMPERATURE = 0.2
 
 
@@ -23,6 +26,7 @@ class LLMSettings:
     max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     temperature: float = DEFAULT_TEMPERATURE
+    thinking_level: str | None = DEFAULT_THINKING_LEVEL
 
     @property
     def configured(self) -> bool:
@@ -53,6 +57,9 @@ def settings_from_env() -> LLMSettings:
             _positive_float("LLM_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)
         ),
         temperature=float(os.getenv("LLM_TEMPERATURE", DEFAULT_TEMPERATURE)),
+        thinking_level=(
+            os.getenv("LLM_THINKING_LEVEL", DEFAULT_THINKING_LEVEL).strip().lower() or None
+        ),
     )
 
 
