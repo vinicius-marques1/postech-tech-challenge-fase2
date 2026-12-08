@@ -1,3 +1,5 @@
+import math
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -110,16 +112,19 @@ class VehicleRoutingTest(unittest.TestCase):
             optimize_vrp(self.depot, self.deliveries, [], self.config)
 
     def test_rejects_non_finite_total_delivery_demand(self):
+        half_maximum = sys.float_info.max / 2
+        small_demand = math.ulp(half_maximum) * 0.75
         deliveries = [
-            Delivery("A", "A", -23.57, -46.74, 1e308),
-            Delivery("B", "B", -23.55, -46.74, 1e308),
+            Delivery("A", "A", -23.57, -46.74, half_maximum),
+            Delivery("B", "B", -23.55, -46.74, half_maximum),
+            Delivery("C", "C", -23.54, -46.74, small_demand),
         ]
 
         with self.assertRaisesRegex(ValueError, "soma das demandas deve ser finita"):
             optimize_vrp(
                 self.depot,
                 deliveries,
-                [Vehicle("V1", "Van", 1e308, 100.0)],
+                [Vehicle("V1", "Van", sys.float_info.max, 100.0)],
                 self.config,
             )
 

@@ -1,4 +1,7 @@
+import math
+import sys
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -114,6 +117,43 @@ class OptimizeApiTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
         self.assertIn("soma das demandas deve ser finita", response.json()["detail"])
+
+    def test_rejects_demand_that_overflows_only_after_reordering(self):
+        half_maximum = sys.float_info.max / 2
+        small_demand = math.ulp(half_maximum) * 0.75
+        self.payload["veiculos"] = [
+            {
+                "id": "V1",
+                "nome": "Van",
+                "capacidade_max_kg": sys.float_info.max,
+                "autonomia_max_km": 100,
+            }
+        ]
+        self.payload["entregas"] = [
+            {**self.payload["entregas"][0], "demanda_kg": half_maximum},
+            {**self.payload["entregas"][1], "demanda_kg": half_maximum},
+            {
+                **self.payload["entregas"][0],
+                "id": "C",
+                "destino": "Hospital C",
+                "demanda_kg": small_demand,
+            },
+        ]
+
+        def overflowing_order(points, population_size, *, fixed_start, rng):
+            point_by_id = {point.id: point for point in points}
+            route = [point_by_id[item_id] for item_id in ("DEP", "A", "C", "B")]
+            return [route.copy() for _ in range(population_size)]
+
+        with patch(
+            "route_optimizer.genetic_algorithm.generate_random_population",
+            side_effect=overflowing_order,
+        ) as generate_population:
+            response = self.client.post("/api/v1/routes/optimize", json=self.payload)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("soma das demandas deve ser finita", response.json()["detail"])
+        generate_population.assert_not_called()
 
 
 if __name__ == "__main__":

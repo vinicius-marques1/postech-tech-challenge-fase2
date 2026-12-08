@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from dataclasses import replace
+from fractions import Fraction
 from functools import lru_cache
 from typing import Sequence
 
@@ -172,7 +174,7 @@ def optimize_vrp(
             previous_point_index = next_index
         return_distance = matrix[previous_point_index][0]
         total_distance = current_distance + return_distance
-        load = sum(item.demand_kg for item in assigned)
+        load = math.fsum(item.demand_kg for item in assigned)
         segment_violations = _segment_violations(
             vehicle,
             load,
@@ -211,11 +213,12 @@ def _validate_scenario(
 ) -> None:
     if not vehicles:
         raise ValueError("o cenário deve incluir ao menos um veículo.")
-    total_demand_kg = 0.0
-    for delivery in deliveries:
-        total_demand_kg += delivery.demand_kg
-        if not math.isfinite(total_demand_kg):
-            raise ValueError("a soma das demandas deve ser finita.")
+    total_demand_kg = sum(
+        (Fraction(delivery.demand_kg) for delivery in deliveries),
+        start=Fraction(),
+    )
+    if total_demand_kg > Fraction.from_float(sys.float_info.max):
+        raise ValueError("a soma das demandas deve ser finita.")
     ids = [depot.id, *(item.id for item in deliveries)]
     if len(ids) != len(set(ids)):
         raise ValueError("IDs do depósito e das entregas devem ser únicos.")
@@ -239,7 +242,6 @@ def _best_partition(
     ]
 
     for start in range(delivery_count):
-        load = 0.0
         path_distance = 0.0
         weighted_arrival = 0.0
         previous_index = 0
@@ -247,7 +249,6 @@ def _best_partition(
             delivery = deliveries[end - 1]
             delivery_index = point_index[delivery.id]
             path_distance += matrix[previous_index][delivery_index]
-            load += delivery.demand_kg
             weighted_arrival += (
                 _PRIORITY_WEIGHTS[delivery.priority] * path_distance
             )
@@ -255,7 +256,7 @@ def _best_partition(
             distance = path_distance + matrix[delivery_index][0]
             segment_metrics[start][end] = (
                 distance,
-                load,
+                math.fsum(item.demand_kg for item in deliveries[start:end]),
                 weighted_arrival,
             )
 

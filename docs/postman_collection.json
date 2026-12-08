@@ -223,6 +223,43 @@
           }
         }
       ]
+    },
+    {
+      "name": "05 - Entrada inválida (demanda agregada excede limite)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deposito\": {\n    \"id\": \"DEP-01\",\n    \"nome\": \"Central\",\n    \"lat\": -23.5665,\n    \"lon\": -46.7406\n  },\n  \"veiculos\": [\n    {\n      \"id\": \"VEIC-01\",\n      \"nome\": \"Furgão 01\",\n      \"capacidade_max_kg\": 1.7976931348623157e308,\n      \"autonomia_max_km\": 80\n    }\n  ],\n  \"entregas\": [\n    {\n      \"id\": \"ENT-01\",\n      \"destino\": \"Hospital A\",\n      \"lat\": -23.5576,\n      \"lon\": -46.6694,\n      \"demanda_kg\": 8.988465674311579e307\n    },\n    {\n      \"id\": \"ENT-02\",\n      \"destino\": \"Hospital B\",\n      \"lat\": -23.5718,\n      \"lon\": -46.7082,\n      \"demanda_kg\": 8.988465674311579e307\n    },\n    {\n      \"id\": \"ENT-03\",\n      \"destino\": \"Hospital C\",\n      \"lat\": -23.5576,\n      \"lon\": -46.7082,\n      \"demanda_kg\": 7.484401160755199e291\n    }\n  ],\n  \"parametros_ag\": {\n    \"tamanho_populacao\": 12,\n    \"geracoes\": 8,\n    \"elitismo\": 2,\n    \"seed\": 42\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/routes/optimize",
+        "description": "As demandas são finitas individualmente, mas a soma exata excede o maior float finito. Espera HTTP 422 antes de iniciar a otimização."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Rejeita demanda agregada não representável com HTTP 422', function () {",
+              "    pm.response.to.have.status(422);",
+              "    pm.expect(pm.response.json().detail).to.include('soma das demandas deve ser finita');",
+              "});"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

@@ -35,7 +35,9 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 - README e guia de arquitetura esclarecem o critério de partição e que os limites
   da API síncrona controlam o tamanho da entrada, mas não garantem latência fixa.
 - Cenários cuja soma total das demandas transborda o limite de ponto flutuante
-  são rejeitados antes da otimização; testes cobrem o contrato de domínio e HTTP.
+  são rejeitados antes da otimização com soma exata independente da ordem; as
+  cargas das rotas usam soma compensada. Testes cobrem o caso de reordenação no
+  domínio e na API.
 
 ### 2026-12-05
 
