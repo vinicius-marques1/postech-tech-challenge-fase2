@@ -34,6 +34,8 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
   cobrem factibilidade, objetivo composto e cache.
 - README e guia de arquitetura esclarecem o critério de partição e que os limites
   da API síncrona controlam o tamanho da entrada, mas não garantem latência fixa.
+- Cenários cuja soma total das demandas transborda o limite de ponto flutuante
+  são rejeitados antes da otimização; testes cobrem o contrato de domínio e HTTP.
 
 ### 2026-12-05
 

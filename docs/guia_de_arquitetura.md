@@ -75,6 +75,7 @@ Responsável por estender o TSP para VRP médico:
 - **Prioridades de entrega:** Entregas críticas têm peso 5 e regulares peso 1 na distância acumulada até o atendimento. Isso favorece urgência sem impor precedência absoluta de toda entrega crítica sobre toda regular.
 
 - **Capacidade de carga e autonomia:** São restrições para uma rota executável. Autonomia e distância incluem o retorno ao depósito. Se a busca não encontra rota factível, o resultado apresenta uma candidata diagnóstica e as violações, sem alegar prova matemática de inviabilidade.
+- **Demanda total:** Além de validar cada demanda individual, o núcleo rejeita cenários cuja soma total de demanda não seja finita, evitando cargas e violações que não possam ser representadas corretamente na resposta.
 
 Para cada ordem de entregas, o decodificador primeiro procura uma divisão
 factível entre os veículos. Havendo uma, escolhe a divisão que minimiza a soma

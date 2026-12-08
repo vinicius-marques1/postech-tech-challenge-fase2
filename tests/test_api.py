@@ -105,6 +105,16 @@ class OptimizeApiTest(unittest.TestCase):
         response = self.client.post("/api/v1/routes/optimize", json=duplicate_ids)
         self.assertEqual(response.status_code, 422)
 
+    def test_rejects_overflowing_aggregate_demand(self):
+        self.payload["entregas"] = [
+            {**self.payload["entregas"][0], "demanda_kg": 1e308},
+            {**self.payload["entregas"][1], "demanda_kg": 1e308},
+        ]
+        response = self.client.post("/api/v1/routes/optimize", json=self.payload)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("soma das demandas deve ser finita", response.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

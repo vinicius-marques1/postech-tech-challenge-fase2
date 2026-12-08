@@ -211,6 +211,11 @@ def _validate_scenario(
 ) -> None:
     if not vehicles:
         raise ValueError("o cenário deve incluir ao menos um veículo.")
+    total_demand_kg = 0.0
+    for delivery in deliveries:
+        total_demand_kg += delivery.demand_kg
+        if not math.isfinite(total_demand_kg):
+            raise ValueError("a soma das demandas deve ser finita.")
     ids = [depot.id, *(item.id for item in deliveries)]
     if len(ids) != len(set(ids)):
         raise ValueError("IDs do depósito e das entregas devem ser únicos.")

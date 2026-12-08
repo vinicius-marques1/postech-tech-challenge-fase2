@@ -109,6 +109,20 @@ class VehicleRoutingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             optimize_vrp(self.depot, self.deliveries, [], self.config)
 
+    def test_rejects_non_finite_total_delivery_demand(self):
+        deliveries = [
+            Delivery("A", "A", -23.57, -46.74, 1e308),
+            Delivery("B", "B", -23.55, -46.74, 1e308),
+        ]
+
+        with self.assertRaisesRegex(ValueError, "soma das demandas deve ser finita"):
+            optimize_vrp(
+                self.depot,
+                deliveries,
+                [Vehicle("V1", "Van", 1e308, 100.0)],
+                self.config,
+            )
+
     def test_infeasible_candidate_cannot_outrank_feasible_candidate(self):
         depot = Depot("DEP", "Central", 0.0, 0.0)
         deliveries = [

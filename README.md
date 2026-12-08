@@ -68,6 +68,8 @@ endereços.
   busca não encontrar uma rota factível, a API retorna
   `no_feasible_solution_found`, com uma candidata diagnóstica e suas violações.
   Isso não é uma prova matemática de inviabilidade.
+- A soma das demandas de todas as entregas precisa permanecer finita; valores
+  individuais válidos cuja soma transborda são rejeitados como entrada inválida.
 - Para cada ordem de entregas, o decodificador procura primeiro uma partição
   factível entre os veículos. Entre partições factíveis, minimiza a soma da
   distância ponderada pela prioridade com a distância total; somente quando não
