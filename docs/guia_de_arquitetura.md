@@ -102,7 +102,7 @@ domínio não importa nem depende desta aplicação.
 Instalação local da aplicação: `uv sync --locked --extra api`. Em produção,
 `uv sync --locked --no-dev --extra api`.
 
-- `POST /api/v1/routes/optimize`: Recebe o cenário logístico e parâmetros opcionais do AG (`populacao`, `geracoes`, `taxa_mutacao`), executa o otimizador e devolve o plano de rotas completo.
+- `POST /api/v1/routes/optimize`: Recebe o cenário logístico e parâmetros opcionais do AG (`tamanho_populacao`, `geracoes`, `taxa_mutacao`, `taxa_crossover`, `elitismo` e `seed`) dentro de `parametros_ag`, executa o otimizador e devolve o plano de rotas completo.
 
 Os comparativos de desempenho são executados offline por scripts/notebooks na
 etapa da Pessoa 5. A API não expõe endpoint de benchmark; o motor comparativo
