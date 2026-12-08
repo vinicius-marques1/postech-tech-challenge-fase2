@@ -1,0 +1,22 @@
+{
+  "deposito": {"id": "DEP-01", "nome": "Central de Distribuição Hospitalar", "lat": -23.5505, "lon": -46.6333},
+  "veiculos": [
+    {"id": "VEIC-01", "nome": "Furgão Refrigerado 01", "capacidade_max_kg": 150, "autonomia_max_km": 80},
+    {"id": "VEIC-02", "nome": "Utilitário 02", "capacidade_max_kg": 200, "autonomia_max_km": 100},
+    {"id": "VEIC-03", "nome": "Van 03", "capacidade_max_kg": 150, "autonomia_max_km": 120}
+  ],
+  "entregas": [
+    {"id": "ENT-01", "destino": "Hospital das Clínicas", "lat": -23.5576, "lon": -46.6694, "demanda_kg": 45, "prioridade": "critica", "descricao_carga": "Insulina e hemoderivados"},
+    {"id": "ENT-02", "destino": "UBS Vila Mariana", "lat": -23.5891, "lon": -46.6347, "demanda_kg": 60, "prioridade": "regular", "descricao_carga": "Seringas e gazes"},
+    {"id": "ENT-03", "destino": "Hospital São Paulo", "lat": -23.5986, "lon": -46.645, "demanda_kg": 30, "prioridade": "critica", "descricao_carga": "Antibióticos injetáveis"},
+    {"id": "ENT-04", "destino": "Hospital Santa Marcelina", "lat": -23.5453, "lon": -46.4532, "demanda_kg": 80, "prioridade": "regular", "descricao_carga": "Soro fisiológico"},
+    {"id": "ENT-05", "destino": "Hospital do Mandaqui", "lat": -23.487, "lon": -46.628, "demanda_kg": 25, "prioridade": "critica", "descricao_carga": "Vacinas refrigeradas"},
+    {"id": "ENT-06", "destino": "UBS Butantã", "lat": -23.5718, "lon": -46.7082, "demanda_kg": 40, "prioridade": "regular", "descricao_carga": "Luvas e máscaras"},
+    {"id": "ENT-07", "destino": "Hospital Municipal do Tatuapé", "lat": -23.5406, "lon": -46.5761, "demanda_kg": 35, "prioridade": "regular", "descricao_carga": "Medicamentos de uso contínuo"},
+    {"id": "ENT-08", "destino": "Hospital Regional Sul", "lat": -23.6545, "lon": -46.7095, "demanda_kg": 20, "prioridade": "critica", "descricao_carga": "Anticoagulantes"},
+    {"id": "ENT-09", "destino": "AMA Santana", "lat": -23.5025, "lon": -46.625, "demanda_kg": 30, "prioridade": "regular", "descricao_carga": "Curativos"},
+    {"id": "ENT-10", "destino": "Hospital Municipal Ipiranga", "lat": -23.5888, "lon": -46.6085, "demanda_kg": 25, "prioridade": "regular", "descricao_carga": "Kits de coleta"}
+  ],
+  "fator_distancia_viaria": 1.25,
+  "parametros_ag": {"tamanho_populacao": 100, "geracoes": 200, "taxa_mutacao": 0.25, "taxa_crossover": 0.9, "elitismo": 2, "seed": 42}
+}

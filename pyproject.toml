@@ -18,10 +18,12 @@ api = [
     "fastapi>=0.115",
     "pydantic>=2.9",
     "uvicorn>=0.30",
+    "google-genai>=1.0",
+    "python-dotenv>=1.0",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/route_optimizer", "src/medical_routes_api"]
+packages = ["src/route_optimizer", "src/medical_routes_api", "src/llm_service"]
 
 [dependency-groups]
 dev = [

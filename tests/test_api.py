@@ -40,6 +40,7 @@ class OptimizeApiTest(unittest.TestCase):
                     "lon": -46.74,
                     "demanda_kg": 6,
                     "prioridade": "critica",
+                    "descricao_carga": "Insulina",
                 },
                 {
                     "id": "B",
@@ -70,6 +71,29 @@ class OptimizeApiTest(unittest.TestCase):
             ["A", "B"],
         )
         self.assertIn("capacidade_max_kg", body["rotas"][0])
+        self.assertEqual(
+            body["deposito"],
+            {"id": "DEP", "nome": "Central", "lat": -23.56, "lon": -46.74},
+        )
+        self.assertEqual(body["fator_distancia_viaria"], 1.25)
+        stops = {
+            stop["entrega_id"]: stop for route in body["rotas"] for stop in route["paradas"]
+        }
+        self.assertEqual(stops["A"]["demanda_kg"], 6)
+        self.assertEqual(stops["A"]["descricao_carga"], "Insulina")
+        self.assertIsNone(stops["B"]["descricao_carga"])
+        self.assertEqual(
+            set(body["resumo"]),
+            {
+                "distancia_total_km",
+                "veiculos_utilizados",
+                "total_entregas",
+                "entregas_atendidas",
+                "entregas_criticas",
+                "distancia_ponderada_prioridade_km",
+                "restricoes_violadas",
+            },
+        )
         self.assertGreater(body["tempo_execucao_ms"], 0.0)
 
     def test_returns_diagnostic_for_non_feasible_scenario(self):

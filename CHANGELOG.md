@@ -8,6 +8,26 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 
 ### 2026-12-08
 
+#### Adicionado
+
+- Pacote `llm_service` com interface `LLMProvider`, cliente Google Gemini
+  (`google-genai`), prompts estruturados em pt-BR, métricas determinísticas,
+  baseline do vizinho mais próximo e validação de IDs citados.
+- Endpoints `POST /api/v1/llm/driver-instructions`, `/efficiency-report`
+  (diário e semanal), `/improvement-suggestions` e `/ask`, com erros 502/503
+  para falhas do provedor e 413 para contexto acima do limite.
+- `GET /health` e CORS configurável por `CORS_ALLOW_ORIGINS`.
+- `.env.example`, cenário `data/cenario_sp_hospitais.json` e script
+  `scripts/demo_llm.py`.
+- Testes com provedor fake e teste de integração real, executado só com
+  `GEMINI_API_KEY`.
+
+#### Alterado
+
+- Resposta de `/api/v1/routes/optimize` inclui `deposito`,
+  `fator_distancia_viaria` e `demanda_kg`/`descricao_carga` em cada parada; o
+  `resumo` passou a ser um schema Pydantic tipado.
+
 #### Corrigido
 
 - O objetivo do VRP deixou de penalizar a chegada de entregas regulares, que
@@ -16,6 +36,11 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
   agora prefere usar menos veículos; entregas críticas mantêm o peso de urgência.
 - README e guia de arquitetura atualizados para descrever o objetivo e sua
   preferência suave pelas entregas críticas.
+
+#### Documentação atualizada
+
+- README, guia de arquitetura (seções 2, 3.2, 3.3, 4 e 5) e coleção Postman
+  cobrem a configuração da chave, os endpoints de LLM e o novo contrato.
 
 ### 2026-12-07
 

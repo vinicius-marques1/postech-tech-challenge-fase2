@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "95bc9a67-44ac-4dcc-a467-1f7f84e59da4",
     "name": "Otimizador de Rotas Médicas",
-    "description": "Requisições de exemplo para testar a API FastAPI. Importe a coleção, inicie o servidor e ajuste a variável baseUrl se necessário. A coleção inclui um cenário no limite de 30 entregas e 10 veículos.",
+    "description": "Requisições de exemplo para testar a API FastAPI. Importe a coleção, inicie o servidor e ajuste a variável baseUrl se necessário. A coleção inclui um cenário no limite de 30 entregas e 10 veículos. Execute a requisição 01 antes das requisições de LLM: ela guarda o resultado da otimização na variável ultimoResultado. Os endpoints de LLM exigem GEMINI_API_KEY no .env; sem a chave, respondem HTTP 503.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -10,9 +10,37 @@
       "key": "baseUrl",
       "value": "http://127.0.0.1:8000",
       "type": "string"
+    },
+    {
+      "key": "ultimoResultado",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
+    {
+      "name": "00 - Health check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health",
+        "description": "Espera HTTP 200 com status ok e indica se a LLM está configurada."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Retorna HTTP 200 e status ok', function () {",
+              "    pm.response.to.have.status(200);",
+              "    pm.expect(pm.response.json().status).to.eql('ok');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
     {
       "name": "01 - Cenário factível (2 entregas, 2 veículos)",
       "request": {
@@ -49,6 +77,16 @@
               "    pm.expect(body.status).to.eql('feasible');",
               "    pm.expect(body.executavel).to.eql(true);",
               "    pm.expect(body.resumo.entregas_atendidas).to.eql(2);",
+              "});",
+              "pm.test('Resposta inclui depósito, carga por parada e resumo tipado', function () {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.deposito.id).to.eql('DEP-01');",
+              "    pm.expect(body.fator_distancia_viaria).to.eql(1.25);",
+              "    const parada = body.rotas[0].paradas[0];",
+              "    pm.expect(parada).to.have.property('demanda_kg');",
+              "    pm.expect(parada).to.have.property('descricao_carga');",
+              "    pm.expect(body.resumo).to.have.property('distancia_total_km');",
+              "    pm.collectionVariables.set('ultimoResultado', JSON.stringify(body));",
               "});"
             ]
           }
@@ -255,6 +293,259 @@
               "pm.test('Rejeita demanda agregada não representável com HTTP 422', function () {",
               "    pm.response.to.have.status(422);",
               "    pm.expect(pm.response.json().detail).to.include('soma das demandas deve ser finita');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - LLM: instruções por motorista",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/llm/driver-instructions",
+        "description": "Gera instruções passo a passo para cada veículo do último resultado. Informe \"veiculo_id\" para um motorista específico.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"resultado\": {{ultimoResultado}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 (ou 503 se GEMINI_API_KEY não estiver configurada)', function () {",
+              "    pm.expect([200, 503]).to.include(pm.response.code);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('Resposta em Markdown validada contra os IDs do resultado', function () {",
+              "        const body = pm.response.json();",
+              "        pm.expect(body.conteudo).to.be.a('string').and.not.empty;",
+              "        pm.expect(body.validacao.ids_desconhecidos).to.eql([]);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - LLM: relatório de eficiência diário",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/llm/efficiency-report",
+        "description": "Relatório diário com métricas calculadas em Python (campo metricas) e texto da LLM.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"periodo\": \"diario\",\n  \"resultados\": [{{ultimoResultado}}],\n  \"velocidade_media_kmh\": 30\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 (ou 503 se GEMINI_API_KEY não estiver configurada)', function () {",
+              "    pm.expect([200, 503]).to.include(pm.response.code);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('Resposta em Markdown validada contra os IDs do resultado', function () {",
+              "        const body = pm.response.json();",
+              "        pm.expect(body.conteudo).to.be.a('string').and.not.empty;",
+              "        pm.expect(body.validacao.ids_desconhecidos).to.eql([]);",
+              "        pm.expect(body.metricas.consolidado.dias).to.eql(1);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 - LLM: relatório de eficiência semanal",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/llm/efficiency-report",
+        "description": "Relatório semanal: de 2 a 7 resultados de otimização, um por dia.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"periodo\": \"semanal\",\n  \"resultados\": [{{ultimoResultado}}, {{ultimoResultado}}],\n  \"rotulos\": [\"Seg 08/12\", \"Ter 09/12\"]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 (ou 503 se GEMINI_API_KEY não estiver configurada)', function () {",
+              "    pm.expect([200, 503]).to.include(pm.response.code);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('Resposta em Markdown validada contra os IDs do resultado', function () {",
+              "        const body = pm.response.json();",
+              "        pm.expect(body.conteudo).to.be.a('string').and.not.empty;",
+              "        pm.expect(body.validacao.ids_desconhecidos).to.eql([]);",
+              "        pm.expect(body.metricas.consolidado.dias).to.eql(2);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 - LLM: sugestões de melhoria logística",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/llm/improvement-suggestions",
+        "description": "Sugestões baseadas em violações, carga/autonomia ociosa e ordem das entregas críticas.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"resultados\": [{{ultimoResultado}}]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 (ou 503 se GEMINI_API_KEY não estiver configurada)', function () {",
+              "    pm.expect([200, 503]).to.include(pm.response.code);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('Resposta em Markdown validada contra os IDs do resultado', function () {",
+              "        const body = pm.response.json();",
+              "        pm.expect(body.conteudo).to.be.a('string').and.not.empty;",
+              "        pm.expect(body.validacao.ids_desconhecidos).to.eql([]);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 - LLM: pergunta em linguagem natural",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/llm/ask",
+        "description": "Responde com base apenas nos dados do resultado enviado.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"resultado\": {{ultimoResultado}},\n  \"pergunta\": \"Qual veículo leva os medicamentos críticos e em que ordem?\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 (ou 503 se GEMINI_API_KEY não estiver configurada)', function () {",
+              "    pm.expect([200, 503]).to.include(pm.response.code);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('Resposta em Markdown validada contra os IDs do resultado', function () {",
+              "        const body = pm.response.json();",
+              "        pm.expect(body.conteudo).to.be.a('string').and.not.empty;",
+              "        pm.expect(body.validacao.ids_desconhecidos).to.eql([]);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 - LLM: entrada inválida (pergunta vazia)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/llm/ask",
+        "description": "Espera HTTP 422.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"resultado\": {{ultimoResultado}},\n  \"pergunta\": \"\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Retorna HTTP 422', function () {",
+              "    pm.response.to.have.status(422);",
               "});"
             ]
           }
