@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from llm_service import settings_from_env
+from llm_service.config import load_dotenv_if_available
 from route_optimizer.models import GAConfig
 from route_optimizer.vrp import optimize_vrp
 from route_optimizer.vrp_models import (
@@ -41,7 +42,11 @@ DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 
 
 def cors_origins_from_env() -> list[str]:
-    """Return allowed CORS origins from ``CORS_ALLOW_ORIGINS`` (comma-separated)."""
+    """Return allowed CORS origins from ``CORS_ALLOW_ORIGINS`` (comma-separated).
+
+    ``.env`` is loaded first so the value can live there, like the LLM settings.
+    """
+    load_dotenv_if_available()
     raw = os.getenv("CORS_ALLOW_ORIGINS", DEFAULT_CORS_ORIGINS)
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 

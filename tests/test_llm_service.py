@@ -84,6 +84,19 @@ class MetricsTest(unittest.TestCase):
         self.assertTrue(comparison["entregas_nao_alocadas_baseline"])
         self.assertNotIn("economia_km", comparison)
 
+    def test_baseline_skips_empty_vehicle_that_cannot_carry_delivery(self):
+        result = sample_result()
+        demands = {"ENT-03": 170.0, "ENT-02": 10.0, "ENT-01": 10.0}  # ENT-03 is nearest
+        for route in result["rotas"]:
+            for stop in route["paradas"]:
+                stop["demanda_kg"] = demands[stop["entrega_id"]]
+
+        baseline = nearest_neighbor_baseline(result)
+
+        self.assertTrue(baseline["factivel"])
+        self.assertEqual(baseline["entregas_nao_alocadas"], [])
+        self.assertEqual(baseline["veiculos_utilizados"], 1)
+
     def test_period_metrics_consolidates_days_and_validates_labels(self):
         metrics = period_metrics([sample_result(), sample_result()], labels=["seg", "ter"])
 
@@ -138,6 +151,31 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(check_numbers("20,0 km e 7,13 km e 33,3 km", context), ["33,3"])
 
 
+    def test_negative_decimals_keep_their_sign(self):
+        context = {"economia_km": -23.33, "outro": 5.5}
+
+        self.assertEqual(check_numbers("economia de -23,33 km", context), [])
+        self.assertEqual(check_numbers("economia de \u221223,33 km", context), [])
+        self.assertEqual(check_numbers("variação de -5,5 km", context), ["-5,5"])
+
+    def test_detects_invented_ids_of_arbitrary_format(self):
+        cited, unknown = check_ids(
+            "A entrega A vai no veículo V; a entrega C e os veículos V, W e Z9 não.",
+            {"A", "B", "V"},
+        )
+
+        self.assertEqual(cited, ["A", "V"])
+        self.assertEqual(unknown, ["C", "W", "Z9"])
+
+    def test_ordinals_and_words_after_entity_names_are_not_ids(self):
+        _, unknown = check_ids(
+            "Na parada 3, a entrega Crítica, a entrega ID: A e a entrega URGENTE do veículo `A`.",
+            {"A"},
+        )
+
+        self.assertEqual(unknown, [])
+
+
 class ServiceTest(unittest.TestCase):
     def test_driver_instructions_for_one_vehicle(self):
         provider = FakeProvider("## VEIC-02 — Utilitário 02\n1. ENT-03")
@@ -149,6 +187,15 @@ class ServiceTest(unittest.TestCase):
         self.assertNotIn("ENT-01", provider.calls[0]["prompt"])
         with self.assertRaises(UnknownVehicleError):
             LLMService(provider).driver_instructions(sample_result(), vehicle_id="X")
+
+    def test_vehicle_instructions_reject_ids_from_other_vehicles(self):
+        provider = FakeProvider("## VEIC-01\n1. ENT-01", "## VEIC-02\n1. ENT-03")
+        answer = LLMService(provider).driver_instructions(sample_result(), vehicle_id="VEIC-02")
+
+        self.assertEqual(answer.attempts, 2)
+        retry = provider.calls[1]["prompt"]
+        self.assertIn("ENT-01, VEIC-01", retry)
+        self.assertNotIn("ENT-02", retry)
 
     def test_retries_once_when_answer_cites_unknown_ids(self):
         provider = FakeProvider("VEIC-09 leva tudo.", "VEIC-01 leva ENT-01.")

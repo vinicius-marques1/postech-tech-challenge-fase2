@@ -9,7 +9,21 @@ from typing import Any
 
 from .metrics import is_finite_number
 
-_DECIMAL = re.compile(r"(?<![\w.,])(\d{1,7}(?:[.,]\d{1,3}))(?![\w]|[.,]\d)")
+_DECIMAL = re.compile(r"(?<![\w.,])([-\u2212]?\d{1,7}(?:[.,]\d{1,3}))(?![\w]|[.,]\d)")
+
+# Structured references: an ID written right after "entrega", "veículo",
+# "parada" or "depósito" (optionally a list: "veículos A, B e C"). Only
+# tokens without lowercase letters that contain a digit or have up to two
+# characters count as IDs, so "parada 3" or "entrega URGENTE" are ignored.
+_UPPER = "A-Z\u00c0-\u00dd"
+_REF_TOKEN = rf"[`\"'(\[]?([{_UPPER}0-9][{_UPPER}0-9_-]*)(?!\w)[`\"')\]]?"
+_REFERENCE = re.compile(
+    rf"(?i:\b(?:entregas?|ve[ií]culos?|paradas?|dep[óo]sitos?))\s+"
+    rf"({_REF_TOKEN}(?:\s*(?:,|/|\be\b)\s*{_REF_TOKEN})*)"
+)
+_TOKEN = re.compile(_REF_TOKEN)
+# Labels the model writes between the entity word and the ID ("entrega ID: X").
+_NOT_IDS = {"ID", "IDS", "N", "NO", "NR", "KG", "KM", "OK"}
 
 
 @dataclass
@@ -52,7 +66,24 @@ def check_ids(text: str, allowed: set[str]) -> tuple[list[str], list[str]]:
         for found in pattern.findall(text):
             if found not in allowed:
                 unknown.add(found)
+    unknown.update(t for t in referenced_ids(text) if t not in allowed)
     return sorted(cited), sorted(unknown)
+
+
+def referenced_ids(text: str) -> set[str]:
+    """ID-like tokens cited right after entity words ("entrega C", "veículo X-9").
+
+    Complements :func:`id_patterns`, which only knows the shapes of the
+    allowed IDs, so arbitrary formats (e.g. ``A``/``B``) are also checked.
+    """
+    found: set[str] = set()
+    for match in _REFERENCE.finditer(text):
+        for token in _TOKEN.findall(match.group(1)):
+            token = token.rstrip("-_")
+            if token and token not in _NOT_IDS and (any(c.isdigit() for c in token) or len(token) <= 2):
+                if any(c.isalpha() for c in token):
+                    found.add(token)
+    return found
 
 
 def _numbers_in(data: Any, out: set[float]) -> None:
@@ -77,6 +108,7 @@ def check_numbers(text: str, context: Any) -> list[str]:
     _numbers_in(context, known)
     unmatched: list[str] = []
     for raw in _DECIMAL.findall(text):
+        raw = raw.replace("\u2212", "-")
         value = float(raw.replace(",", "."))
         decimals = len(re.split(r"[.,]", raw)[1])
         if round(value, min(decimals, 2)) not in known and value not in known:

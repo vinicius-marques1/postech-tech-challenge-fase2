@@ -123,6 +123,11 @@ def nearest_neighbor_baseline(result: Result) -> dict[str, Any]:
             used += 1
         current, load, travelled = depot_point, 0.0, 0.0
 
+    def fits_empty(vehicle: Result, point: DeliveryPoint) -> bool:
+        return demand[point.id] <= float(vehicle["capacidade_max_kg"]) and 2 * dist(
+            depot_point, point
+        ) <= float(vehicle["autonomia_max_km"])
+
     for point in order:
         placed = False
         while vehicle_index < len(vehicles):
@@ -138,9 +143,15 @@ def nearest_neighbor_baseline(result: Result) -> dict[str, Any]:
                 current = point
                 placed = True
                 break
-            if current is depot_point:  # does not fit even an empty vehicle
-                break
-            close_vehicle()
+            if current is depot_point:
+                # Does not fit this empty vehicle: move on to the next vehicle
+                # that could carry it on its own, or leave it unassigned.
+                if not any(
+                    fits_empty(v, point) for v in vehicles[vehicle_index + 1 :]
+                ):
+                    break
+            else:
+                close_vehicle()
             vehicle_index += 1
         if not placed:
             unassigned.append(point.id)

@@ -7,6 +7,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+MAX_VEHICLES = 10
+MAX_DELIVERIES = 30
+MAX_GENERATIONS = 200
+
 
 class PrioritySchema(StrEnum):
     CRITICAL = "critica"
@@ -47,7 +51,7 @@ class GAParametersSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tamanho_populacao: int = Field(default=100, ge=2, le=100)
-    geracoes: int = Field(default=200, ge=1, le=200)
+    geracoes: int = Field(default=MAX_GENERATIONS, ge=1, le=MAX_GENERATIONS)
     taxa_mutacao: float = Field(default=0.25, ge=0.0, le=1.0)
     taxa_crossover: float = Field(default=0.9, ge=0.0, le=1.0)
     elitismo: int = Field(default=2, ge=0)
@@ -64,8 +68,8 @@ class OptimizeRequestSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     deposito: DepotSchema
-    veiculos: list[VehicleSchema] = Field(min_length=1, max_length=10)
-    entregas: list[DeliverySchema] = Field(max_length=30)
+    veiculos: list[VehicleSchema] = Field(min_length=1, max_length=MAX_VEHICLES)
+    entregas: list[DeliverySchema] = Field(max_length=MAX_DELIVERIES)
     fator_distancia_viaria: float = Field(default=1.25, ge=1.0, le=3.0)
     parametros_ag: GAParametersSchema = Field(default_factory=GAParametersSchema)
 
@@ -116,7 +120,7 @@ class VehicleRouteResponseSchema(BaseModel):
     carga_total_kg: float
     capacidade_max_kg: float
     violacoes: list[ViolationSchema]
-    paradas: list[StopResponseSchema]
+    paradas: list[StopResponseSchema] = Field(max_length=MAX_DELIVERIES)
 
 
 class SummarySchema(BaseModel):
@@ -135,10 +139,21 @@ class OptimizeResponseSchema(BaseModel):
     deposito: DepotResponseSchema
     fator_distancia_viaria: float
     resumo: SummarySchema
-    rotas: list[VehicleRouteResponseSchema]
-    historico_distancia_km: list[float]
+    rotas: list[VehicleRouteResponseSchema] = Field(max_length=MAX_VEHICLES)
+    historico_distancia_km: list[float] = Field(max_length=MAX_GENERATIONS + 1)
     geracoes_executadas: int
     tempo_execucao_ms: float
+
+    @model_validator(mode="after")
+    def validate_route_limits(self) -> OptimizeResponseSchema:
+        # Results sent back to the LLM endpoints obey the same limits as the
+        # optimization request, which keeps the metric calculations bounded.
+        stops = sum(len(route.paradas) for route in self.rotas)
+        if stops > MAX_DELIVERIES:
+            raise ValueError(
+                f"O resultado tem {stops} paradas; o limite é {MAX_DELIVERIES}."
+            )
+        return self
 
 
 class HealthResponseSchema(BaseModel):

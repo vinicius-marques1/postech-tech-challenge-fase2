@@ -118,6 +118,22 @@ class LLMApiTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 413)
 
+    def test_results_over_optimization_limits_are_rejected(self):
+        many_stops = dict(self.result)
+        stop = self.result["rotas"][0]["paradas"][0]
+        many_stops["rotas"] = [
+            {**self.result["rotas"][0], "paradas": [dict(stop, ordem=i) for i in range(31)]}
+        ]
+        many_vehicles = dict(self.result)
+        many_vehicles["rotas"] = [dict(self.result["rotas"][1]) for _ in range(11)]
+
+        for result in (many_stops, many_vehicles):
+            response = self.client.post(
+                "/api/v1/llm/ask", json={"resultado": result, "pergunta": "Resumo?"}
+            )
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.provider.calls, [])
+
     def test_missing_api_key_returns_503(self):
         app.dependency_overrides.clear()
         build_llm_service.cache_clear()
@@ -163,6 +179,18 @@ class HealthAndCorsTest(unittest.TestCase):
 
         with patch.dict("os.environ", {"CORS_ALLOW_ORIGINS": "https://a.com, https://b.com"}):
             self.assertEqual(cors_origins_from_env(), ["https://a.com", "https://b.com"])
+
+    def test_cors_origins_are_read_from_dotenv(self):
+        from medical_routes_api import main
+
+        with patch.dict("os.environ", {}, clear=True), patch.object(
+            main,
+            "load_dotenv_if_available",
+            side_effect=lambda: __import__("os").environ.update(
+                CORS_ALLOW_ORIGINS="https://front.example"
+            ),
+        ):
+            self.assertEqual(main.cors_origins_from_env(), ["https://front.example"])
 
 
 if __name__ == "__main__":

@@ -83,7 +83,9 @@ class LLMService:
         prompt = prompts.driver_instructions_prompt(
             context, max_chars=self.max_context_chars
         )
-        return self._run(prompt, [result], metrics=None)
+        # Validate against the routes actually sent to the model, so a
+        # vehicle-specific answer cannot cite other vehicles' IDs.
+        return self._run(prompt, [{**result, "rotas": routes}], metrics=None)
 
     def efficiency_report(
         self,

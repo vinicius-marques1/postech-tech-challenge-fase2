@@ -6,6 +6,21 @@ agrupadas por versão; enquanto não houver uma versão publicada, ficam na seç
 
 ## Não lançado
 
+### 2026-12-09
+
+#### Corrigido
+
+- Resultados enviados aos endpoints de LLM agora respeitam os limites da
+  otimização (10 veículos, 30 paradas, histórico de até 201 valores) antes de
+  calcular métricas.
+- Baseline passa para o próximo veículo quando uma entrega não cabe no veículo
+  vazio atual, em vez de marcá-la como não alocada.
+- Instruções para um veículo só aceitam IDs da rota desse veículo.
+- Validação de números preserva o sinal negativo (ex.: economia negativa).
+- Validação detecta IDs inventados em qualquer formato quando citados após
+  "entrega", "veículo", "parada" ou "depósito".
+- `CORS_ALLOW_ORIGINS` definido apenas no `.env` passa a ser respeitado.
+
 ### 2026-12-08
 
 #### Adicionado
