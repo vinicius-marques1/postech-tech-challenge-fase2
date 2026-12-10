@@ -29,7 +29,7 @@ flowchart TB
 
     subgraph Backend["Backend Python (FastAPI)"]
         direction TB
-        APIGateway["Aplicação HTTP (src/medical_routes_api)\nFastAPI + Pydantic\n• POST /api/v1/routes/optimize\n• POST /api/v1/llm/driver-instructions\n• POST /api/v1/llm/efficiency-report\n• POST /api/v1/llm/ask"]
+        APIGateway["Aplicação HTTP (src/medical_routes_api)\nFastAPI + Pydantic\n• GET /health\n• POST /api/v1/routes/optimize\n• POST /api/v1/llm/driver-instructions\n• POST /api/v1/llm/efficiency-report\n• POST /api/v1/llm/improvement-suggestions\n• POST /api/v1/llm/ask"]
 
         subgraph CoreDomain["Núcleo de Domínio & Otimização (src/route_optimizer)"]
             GeoEngine["Módulo Geográfico\n• Validação Lat/Lon\n• Matriz de Distâncias (Haversine km)"]
@@ -37,12 +37,12 @@ flowchart TB
             BenchEngine["Motor de Benchmark Offline\n• Heurística Construtiva (Vizinho Mais Próximo)\n• Busca Local (2-opt)\n• Executado por scripts/notebooks"]
         end
 
-        LLMOrchestrator["Orquestrador LLM (src/llm_service)\n• Prompt Templates Estruturados\n• Injeção de Contexto JSON da Rota\n• Tratamento de Erros & Fallback"]
+        LLMOrchestrator["Orquestrador LLM (src/llm_service)\n• Métricas Determinísticas + Baseline\n• Prompt Templates Estruturados\n• Injeção de Contexto JSON da Rota\n• Validação de IDs & Tratamento de Erros"]
     end
 
     subgraph External["Serviços Externos"]
         OSMTiles["OpenStreetMap Tiles\n(Camada Visual do Mapa)"]
-        LLMProvider["Provedor de LLM Pré-Treinada\n(OpenAI / Gemini / etc.)"]
+        LLMProvider["Provedor de LLM Pré-Treinada\n(Google Gemini, trocável)"]
     end
 
     ReactApp <-->|"HTTP / JSON"| APIGateway
@@ -116,16 +116,48 @@ mas não asseguram latência fixa; por ser síncrono, o endpoint deve ser
 configurado com população e gerações compatíveis com o orçamento de resposta do
 ambiente.
 
-- `POST /api/v1/llm/driver-instructions`: Recebe o resultado de uma otimização e gera um roteiro passo a passo em linguagem clara para cada motorista.
+- `GET /health`: verificação de disponibilidade; informa também se a LLM está configurada.
 
-- `POST /api/v1/llm/efficiency-report`: Gera um relatório gerencial (diário/semanal) destacando economia de distância/tempo, taxa de utilização da frota e sugestões de melhoria logística.
+- CORS configurável por `CORS_ALLOW_ORIGINS` (padrão: Vite em `localhost:5173`).
+
+Os endpoints de LLM não têm persistência: recebem no corpo o JSON devolvido por `/api/v1/routes/optimize`.
+
+- `POST /api/v1/llm/driver-instructions`: Recebe o resultado de uma otimização (e opcionalmente `veiculo_id`) e gera um roteiro passo a passo em linguagem clara para cada motorista.
+
+- `POST /api/v1/llm/efficiency-report`: Gera um relatório gerencial diário (1 resultado) ou semanal (2 a 7 resultados) destacando distância, tempo estimado, utilização da frota e economia em relação ao baseline do vizinho mais próximo.
+
+- `POST /api/v1/llm/improvement-suggestions`: Gera sugestões de melhoria logística a partir de violações, carga/autonomia ociosa e ordem das entregas críticas.
 
 - `POST /api/v1/llm/ask`: Recebe o JSON da solução atual + uma pergunta livre do usuário (ex.: _"Qual veículo leva os medicamentos críticos para a Zona Norte?"_) e retorna a resposta fundamentada nos dados.
 
+Todas as respostas de LLM seguem o mesmo schema: `conteudo` (Markdown pt-BR), `provedor`, `modelo`, `validacao` (IDs citados, IDs desconhecidos, números sem correspondência, tentativas) e `metricas` (relatórios e sugestões).
+
 ### 3.3. Serviço de LLM (`src/llm_service`) — Pessoa 3
 
-- Isola toda a lógica de integração com o SDK da LLM escolhida e gerenciamento de chaves via variáveis de ambiente (`.env`).
-- Utiliza _system prompts_ rígidos instruindo o modelo a responder exclusivamente com base no JSON de rotas fornecido, citando identificadores reais de veículos, unidades hospitalares e distâncias.
+O pacote não depende de FastAPI: recebe o JSON do contrato `OptimizeResponse` e devolve texto validado. A aplicação HTTP apenas converte schemas e mapeia erros para códigos HTTP.
+
+| Módulo | Responsabilidade |
+| --- | --- |
+| `config.py` | Lê `.env`/variáveis: `GEMINI_API_KEY`, `GEMINI_MODEL`, timeout, limite de contexto, tokens e temperatura. |
+| `client.py` | Interface `LLMProvider` (`generate(system, prompt) -> str`), `GeminiProvider` (SDK `google-genai`) e erros `LLMNotConfiguredError`, `LLMUnavailableError`, `LLMProviderError`. |
+| `metrics.py` | Agregações determinísticas: métricas por veículo (utilização de carga/autonomia, folgas, tempo estimado, inversões de prioridade), consolidado diário/semanal, indicadores de melhoria e baseline do vizinho mais próximo. |
+| `prompts.py` | Prompt de sistema e templates por tarefa; serializa o contexto em JSON compacto e aplica o limite de tamanho. |
+| `validation.py` | Confere IDs citados contra o resultado e sinaliza números decimais ausentes dos dados. |
+| `service.py` | `LLMService`: métricas → prompt → provedor → validação, com uma nova tentativa quando a resposta cita IDs inexistentes. |
+
+Fluxo de cada chamada:
+
+1. A API valida o corpo com os schemas Pydantic (o mesmo `OptimizeResponseSchema` devolvido pelo AG).
+2. `metrics.py` calcula todos os números que podem aparecer no texto. A LLM nunca calcula rotas nem métricas.
+3. `prompts.py` monta o prompt: regras fixas no _system prompt_ (pt-BR, uso exclusivo de `<dados>`, IDs reais, destaque às críticas, sem orientação clínica, aviso de plano não executável, dados de usuário tratados como dados) + template da tarefa + JSON do contexto. Histórico de convergência e coordenadas não são enviados.
+4. O provedor gera o texto com temperatura baixa e tempo limite configurável.
+5. `validation.py` confere os IDs. Se houver ID inexistente, repete a chamada uma vez informando os IDs permitidos; persistindo o erro, a API responde 502.
+
+Mapeamento de erros na API: chave ausente, tempo limite, 429 e 5xx do provedor → 503; requisição recusada, resposta vazia, truncada ou bloqueada, ou IDs inválidos → 502; contexto acima de `LLM_MAX_CONTEXT_CHARS` → 413; `veiculo_id` inexistente → 404; corpo inválido → 422.
+
+Baseline de comparação: `route_optimizer.nearest_neighbor_route` ordena as entregas a partir do depósito com a mesma distância Haversine × fator viário; um preenchimento guloso distribui essa ordem pela mesma frota usada pelo AG, respeitando carga e autonomia. A economia só é reportada quando o plano do AG é executável e o baseline atende todas as entregas. Veículos não usados pelo AG não constam na resposta e, por isso, não entram no baseline.
+
+Para trocar de provedor, basta implementar `LLMProvider` e registrá-lo em `build_provider`.
 
 ### 3.4. Interface Web (`frontend/`) — Pessoa 4
 
@@ -203,6 +235,13 @@ Para evitar retrabalho entre **Pessoa 2 $\rightarrow$ Pessoa 3 $\rightarrow$ Pes
 {
   "status": "feasible",
   "executavel": true,
+  "deposito": {
+    "id": "DEP-01",
+    "nome": "Central de Distribuição Hospitalar",
+    "lat": -23.55052,
+    "lon": -46.633308
+  },
+  "fator_distancia_viaria": 1.25,
   "resumo": {
     "distancia_total_km": 42.8,
     "veiculos_utilizados": 2,
@@ -230,6 +269,8 @@ Para evitar retrabalho entre **Pessoa 2 $\rightarrow$ Pessoa 3 $\rightarrow$ Pes
           "lat": -23.55779,
           "lon": -46.66879,
           "prioridade": "critica",
+          "demanda_kg": 45.0,
+          "descricao_carga": "Insulina e hemoderivados",
           "distancia_trecho_km": 9.2,
           "distancia_acumulada_km": 9.2
         }
@@ -264,12 +305,17 @@ postech-tech-challenge-fase2/
 │   │   └── visualizer.py         # Visualizador local herdado do código base da FIAP
 │   ├── medical_routes_api/       # Aplicação HTTP e schemas Pydantic
 │   │   ├── __init__.py
-│   │   ├── main.py               # App FastAPI e endpoints
+│   │   ├── main.py               # App FastAPI, /health, CORS e otimização
+│   │   ├── llm_routes.py         # Endpoints /api/v1/llm/...
 │   │   └── schemas.py            # Contratos HTTP de entrada/saída
 │   ├── llm_service/              # Pessoa 3: Prompts e integração com LLM
 │   │   ├── __init__.py
-│   │   ├── prompts.py
-│   │   └── client.py
+│   │   ├── config.py             # Variáveis de ambiente / .env
+│   │   ├── client.py             # Interface LLMProvider + Gemini
+│   │   ├── metrics.py            # Agregações determinísticas e baseline
+│   │   ├── prompts.py            # System prompt e templates
+│   │   ├── validation.py         # Validação de IDs e números citados
+│   │   └── service.py            # Orquestração métricas → prompt → validação
 ├── frontend/                     # Pessoa 4: Aplicação ReactJS + Leaflet
 │   ├── package.json
 │   └── src/

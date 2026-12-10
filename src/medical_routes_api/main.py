@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from time import perf_counter
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
+from llm_service import settings_from_env
+from llm_service.config import load_dotenv_if_available
 from route_optimizer.models import GAConfig
 from route_optimizer.vrp import optimize_vrp
 from route_optimizer.vrp_models import (
@@ -15,11 +19,15 @@ from route_optimizer.vrp_models import (
     Vehicle,
 )
 
+from .llm_routes import router as llm_router
 from .schemas import (
+    DepotResponseSchema,
+    HealthResponseSchema,
     OptimizeRequestSchema,
     OptimizeResponseSchema,
     PrioritySchema,
     StopResponseSchema,
+    SummarySchema,
     VehicleRouteResponseSchema,
     ViolationSchema,
 )
@@ -29,6 +37,38 @@ app = FastAPI(
     description="Genetic-algorithm optimization for medical delivery routes.",
     version="1.0.0",
 )
+
+DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+
+
+def cors_origins_from_env() -> list[str]:
+    """Return allowed CORS origins from ``CORS_ALLOW_ORIGINS`` (comma-separated).
+
+    ``.env`` is loaded first so the value can live there, like the LLM settings.
+    """
+    load_dotenv_if_available()
+    raw = os.getenv("CORS_ALLOW_ORIGINS", DEFAULT_CORS_ORIGINS)
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins_from_env(),
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+app.include_router(llm_router)
+
+
+@app.get("/health", response_model=HealthResponseSchema, tags=["health"])
+def health() -> HealthResponseSchema:
+    settings = settings_from_env()
+    return HealthResponseSchema(
+        status="ok",
+        llm_configurado=settings.configured,
+        llm_provedor=settings.provider,
+        llm_modelo=settings.model,
+    )
 
 
 @app.post(
@@ -111,6 +151,8 @@ def optimize_routes(request: OptimizeRequestSchema) -> OptimizeResponseSchema:
                     lat=stop.delivery.latitude,
                     lon=stop.delivery.longitude,
                     prioridade=PrioritySchema(stop.delivery.priority.value),
+                    demanda_kg=stop.delivery.demand_kg,
+                    descricao_carga=stop.delivery.cargo_description,
                     distancia_trecho_km=stop.distance_from_previous_km,
                     distancia_acumulada_km=stop.cumulative_distance_km,
                 )
@@ -131,15 +173,22 @@ def optimize_routes(request: OptimizeRequestSchema) -> OptimizeResponseSchema:
     return OptimizeResponseSchema(
         status="feasible" if result.feasible else "no_feasible_solution_found",
         executavel=result.feasible,
-        resumo={
-            "distancia_total_km": result.total_distance_km,
-            "veiculos_utilizados": len(routes),
-            "total_entregas": len(request.entregas),
-            "entregas_atendidas": result.served_deliveries,
-            "entregas_criticas": result.critical_deliveries,
-            "distancia_ponderada_prioridade_km": result.weighted_priority_distance_km,
-            "restricoes_violadas": violations,
-        },
+        deposito=DepotResponseSchema(
+            id=request.deposito.id,
+            nome=request.deposito.nome,
+            lat=request.deposito.lat,
+            lon=request.deposito.lon,
+        ),
+        fator_distancia_viaria=request.fator_distancia_viaria,
+        resumo=SummarySchema(
+            distancia_total_km=result.total_distance_km,
+            veiculos_utilizados=len(routes),
+            total_entregas=len(request.entregas),
+            entregas_atendidas=result.served_deliveries,
+            entregas_criticas=result.critical_deliveries,
+            distancia_ponderada_prioridade_km=result.weighted_priority_distance_km,
+            restricoes_violadas=violations,
+        ),
         rotas=routes,
         historico_distancia_km=list(result.best_distance_history),
         geracoes_executadas=result.generations_run,
