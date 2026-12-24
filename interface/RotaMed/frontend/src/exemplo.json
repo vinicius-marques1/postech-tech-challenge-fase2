@@ -1,0 +1,107 @@
+{
+  "deposito": {
+    "id": "HCFM-01",
+    "nome": "Hospital das Clínicas",
+    "lat": -23.5576,
+    "lon": -46.6694
+  },
+  "veiculos": [
+    {
+      "id": "VEIC-01",
+      "nome": "Furgão 01",
+      "capacidade_max_kg": 100,
+      "autonomia_max_km": 42
+    },
+    {
+      "id": "VEIC-02",
+      "nome": "Utilitário 02",
+      "capacidade_max_kg": 90,
+      "autonomia_max_km": 35
+    },
+    {
+      "id": "VEIC-03",
+      "nome": "Van 03",
+      "capacidade_max_kg": 100,
+      "autonomia_max_km": 45
+    }
+  ],
+  "entregas": [
+    {
+      "id": "HU-00",
+      "destino": "Hospital Universitário",
+      "lat": -23.5665,
+      "lon": -46.7406,
+      "demanda_kg": 30,
+      "prioridade": "regular"
+    },
+    {
+      "id": "UBS-02",
+      "destino": "UBS Butantã",
+      "lat": -23.5718,
+      "lon": -46.7082,
+      "demanda_kg": 23,
+      "prioridade": "regular"
+    },
+    {
+      "id": "UPA-03",
+      "destino": "UPA Lapa",
+      "lat": -23.5226,
+      "lon": -46.7042,
+      "demanda_kg": 35,
+      "prioridade": "regular"
+    },
+    {
+      "id": "HSP-04",
+      "destino": "Hospital São Paulo - Vila Clementino",
+      "lat": -23.5979,
+      "lon": -46.6435,
+      "demanda_kg": 28,
+      "prioridade": "regular"
+    },
+    {
+      "id": "UBS-05",
+      "destino": "UBS Sé - Centro",
+      "lat": -23.5505,
+      "lon": -46.6333,
+      "demanda_kg": 25,
+      "prioridade": "critica"
+    },
+    {
+      "id": "HMT-07",
+      "destino": "Hospital Municipal Tatuapé",
+      "lat": -23.5413,
+      "lon": -46.5764,
+      "demanda_kg": 32,
+      "prioridade": "regular"
+    },
+    {
+      "id": "UBS-08",
+      "destino": "UBS Mooca",
+      "lat": -23.5558,
+      "lon": -46.5975,
+      "demanda_kg": 23,
+      "prioridade": "regular"
+    },
+    {
+      "id": "DOM-10",
+      "destino": "Atendimento Domiciliar - Pinheiros",
+      "lat": -23.5629,
+      "lon": -46.6908,
+      "demanda_kg": 29,
+      "prioridade": "regular"
+    },
+    {
+      "id": "DOM-11",
+      "destino": "Atendimento Domiciliar - Moema",
+      "lat": -23.6036,
+      "lon": -46.6656,
+      "demanda_kg": 25,
+      "prioridade": "critica"
+    }
+  ],
+  "parametros_ag": {
+    "tamanho_populacao": 36,
+    "geracoes": 48,
+    "seed": 7
+  }
+}

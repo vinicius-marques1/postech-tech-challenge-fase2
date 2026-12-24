@@ -8,3 +8,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 demo_saida/
+interface/RotaMed/.vscode/
+interface/RotaMed/frontend/node_modules/
